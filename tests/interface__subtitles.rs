@@ -359,7 +359,7 @@ fn i__text_is_moved_with_mouse() {
     let from = (first[0] + 3.0, first[1] + 5.0);
     app.move_to(from);
     app.press(Left);
-    for (right, down) in [(0.0, 0.0), (-100.0, -200.0), (150.0, -33.0), (0.0, 0.0), (20.0, -300.0)] {
+    for (right, down) in [(0.0, 0.0), (-100.0, -200.0), (350.0, -33.0), (0.0, 0.0), (20.0, -300.0)] {
         app.move_to((from.0 + right, from.1 + down));
         assert_area(area(&mut app), [first[0] + right, first[1] + down, first[2] + right, first[3] + down]);
         assert_eq!(areas(&mut app)[1], other);
@@ -408,6 +408,145 @@ fn i__text_is_moved_with_mouse() {
     app.seek(0.5);
     app.settle();
     assert_near(middle(area(&mut app)).0.into(), 640.0, 1.0);
+}
+
+/// Whether the edges of a box are drawn around this place in this color: how far it goes to the left, up, right and down.
+fn outline(app: &mut App, from: (f32, f32), color: [u8; 3]) -> Option<[f32; 4]> {
+    let shot = app.shot();
+    let go = |(right, down): (f32, f32)| {
+        let places = (0..2600).map(|step| (from.0 + right * step as f32, from.1 + down * step as f32));
+        let mut seen = places.take_while(|(x, y)| (0.0..WIDTH).contains(x) && (0.0..HEIGHT).contains(y));
+        let (x, y) = seen.find(|place| shot.at(*place) == color)?;
+        // It is 2 wide.
+        let next = (x + right * 2.0, y + down * 2.0);
+        (shot.at(next) == color).then_some(if right == 0.0 { y } else { x })
+    };
+    Some([go((-0.5, 0.0))?, go((0.0, -0.5))?, go((0.5, 0.0))?, go((0.0, 0.5))?])
+}
+
+// Given: a text that has a larger entry later, pressed, moved, without its entry and released; the same in the other
+// theme.
+// Expected: from the press to the release the edge of the box, which has the size of the largest entry, is drawn in the
+// accent of the theme. Before and afterwards there is nothing of it.
+#[test]
+fn i__held_box_has_outline() {
+    let mut app = with(&[&["0-1 text", "2-3 a much longer text\nof two lines"]], usual());
+    app.seek(2.5);
+    app.settle();
+    let largest = area(&mut app);
+    app.seek(0.5);
+    app.settle();
+    for accent in [[0xe2, 0x50, 0x3c], [0xd2, 0x3a, 0x26]] {
+        let [left, top, right, _] = area(&mut app);
+        let from = ((left + right) / 2.0, top - 10.0);
+        assert_eq!(outline(&mut app, from, accent), None);
+        app.move_to((left + 4.0, top + 4.0));
+        app.press(Left);
+        let seen = outline(&mut app, from, accent).expect("the press shows nothing");
+        assert!(seen.iter().zip(largest).all(|(seen, edge)| (seen - edge).abs() <= 3.0), "{seen:?} {largest:?}");
+        app.move_to((left - 96.0, top - 196.0));
+        let seen = outline(&mut app, (from.0 - 100.0, from.1 - 200.0), accent).expect("the movement hides it");
+        let expected = [largest[0] - 100.0, largest[1] - 200.0, largest[2] - 100.0, largest[3] - 200.0];
+        assert!(seen.iter().zip(expected).all(|(seen, edge)| (seen - edge).abs() <= 3.0), "{seen:?} {expected:?}");
+        app.seek(1.5);
+        app.settle();
+        assert!(outline(&mut app, (from.0 - 100.0, from.1 - 200.0), accent).is_some());
+        app.release(Left);
+        assert_eq!(outline(&mut app, (from.0 - 100.0, from.1 - 200.0), accent), None);
+        app.seek(0.5);
+        app.settle();
+        app.keys("lalt+s t");
+    }
+}
+
+#[track_caller]
+fn assert_apart(app: &mut App) {
+    let areas: Vec<[f32; 4]> = areas(app).into_iter().map(Option::unwrap).collect();
+    for (index, one) in areas.iter().enumerate() {
+        for other in &areas[index + 1..] {
+            let is_apart = one[2] <= other[0] || other[2] <= one[0] || one[3] <= other[1] || other[3] <= one[1];
+            assert!(is_apart, "{one:?} {other:?}");
+        }
+    }
+}
+
+// Given: three files; one is pulled over the others, straight, slowly and in one go, and let go there; then the panel,
+// all scales and other windows.
+// Expected: no text ever lies over another, and those that are not held do not move. When the panel comes, the pulled
+// one stays. In the end, with the first scale and window, everything is where it was.
+#[test]
+fn i__boxes_do_not_overlap() {
+    let long = "0-10 a rather long line of text that is there all the time";
+    let mut app = with(&[&["0-10 first\nof two lines"], &[long], &["0-10 third"]], usual());
+    assert_apart(&mut app);
+    let start = areas(&mut app);
+    let from = middle(start[0].unwrap());
+    app.move_to(from);
+    app.press(Left);
+    for step in 0..60 {
+        app.move_to((from.0 + step as f32, from.1 - 5.0 * step as f32));
+        assert_apart(&mut app);
+        assert_eq!(areas(&mut app)[1..], start[1..]);
+    }
+    let over = middle(start[1].unwrap());
+    for to in [(100.0, 100.0), over, (over.0 - 300.0, over.1 - 10.0), (over.0, over.1 - 60.0), over] {
+        app.move_to(to);
+        assert_apart(&mut app);
+        assert_eq!(areas(&mut app)[1..], start[1..]);
+    }
+    app.release(Left);
+    let pulled = areas(&mut app);
+    // Its lower edge is where the upper one of another is, or the other way round.
+    app.key("p");
+    assert_apart(&mut app);
+    assert_eq!(areas(&mut app)[0], pulled[0]);
+    app.key("p");
+    assert_eq!(areas(&mut app), pulled);
+    for _ in 0..4 {
+        app.key("lshift+s");
+        assert_apart(&mut app);
+    }
+    assert_eq!(areas(&mut app), pulled);
+    for (width, height) in [(900.0, 900.0), (2000.0, 500.0), (640.0, 360.0), (WIDTH, HEIGHT)] {
+        app.resize(width, height);
+        assert_apart(&mut app);
+    }
+    assert_eq!(areas(&mut app), pulled);
+}
+
+// Given: two texts apart from each other; one is pulled against the side of the other one, further along it and
+// out on its other side.
+// Expected: it stops at the edge, goes on along it with the cursor, and once the cursor is past the middle of the other
+// one it is on the other side.
+#[test]
+fn i__box_goes_past_others() {
+    let mut app = with(&[&["0-10 wall"], &["0-10 text"]], usual());
+    let at = middle(areas(&mut app)[0].unwrap());
+    pull(&mut app, at, (640.0, 400.0));
+    let wall = areas(&mut app)[0].unwrap();
+    let at = middle(areas(&mut app)[1].unwrap());
+    app.move_to(at);
+    app.press(Left);
+    let mut now = |to: (f32, f32)| {
+        app.move_to(to);
+        let areas = areas(&mut app);
+        assert_eq!(areas[0], Some(wall));
+        areas[1].unwrap()
+    };
+    let y = middle(wall).1;
+    let away = now((300.0, y));
+    assert_near(middle(away).0.into(), 300.0, 1.0);
+    let stopped = now((wall[0] - 5.0, y));
+    assert_near(stopped[2].into(), wall[0].into(), 1.0);
+    let along = now((wall[0] - 5.0, y - 8.0));
+    assert_near(along[2].into(), wall[0].into(), 1.0);
+    assert_near((stopped[1] - along[1]).into(), 8.0, 1.0);
+    let below = now((640.0, y + 10.0));
+    assert_near(below[1].into(), wall[3].into(), 1.0);
+    let above = now((640.0, y - 10.0));
+    assert_near(above[3].into(), wall[1].into(), 1.0);
+    let past = now((wall[2] + 5.0, y));
+    assert_near(past[0].into(), wall[2].into(), 1.0);
 }
 
 // Given: a click on a text; the wheel and the middle button over it; the pipette over it.

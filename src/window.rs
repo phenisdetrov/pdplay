@@ -6,6 +6,7 @@ use crate::{
     config::{Config, name_of},
     files::Trash,
     folder::{ContentFilter, Found, Known, Neighbours, place_of},
+    fonts::Fonts,
     inspector::Inspector,
     keys::Keyboard,
     launch::Launch,
@@ -161,6 +162,7 @@ impl PlayerWindow {
     ) -> Self {
         // Only time hides the cursor, not the keys.
         cx.set_cursor_hide_mode(CursorHideMode::Never);
+        cx.set_global(Fonts::of(&config));
         let (card, known) = (card(window), Known::default());
         Self {
             content: Self::content(&launch, opening, card.clone(), window, cx),
@@ -563,6 +565,7 @@ impl PlayerWindow {
         self.panel.update(cx, |panel, cx| panel.let_go(self.player(), cx));
         self.picture.update(cx, |picture, _| picture.let_go());
         self.subtitles.let_go();
+        cx.notify();
         if let Some(tree) = &self.tree {
             tree.update(cx, |tree, _| tree.let_go());
         }
@@ -1095,7 +1098,7 @@ impl PlayerWindow {
             strip.paint(colors, window, cx);
             above = bitrate::HEIGHT;
         }
-        self.subtitles.paint(window, cx);
+        self.subtitles.paint(colors.accent, window, cx);
         if let Some(inspector) = &self.inspector {
             let below = self.panel.read(cx).height();
             inspector.update(cx, |inspector, cx| inspector.paint((above, below), colors, window, cx));

@@ -3,6 +3,7 @@
 use crate::{
     actions::{Binding, Bindings, find_action},
     folder::{ContentFilter, straighten},
+    fonts,
     keys::ResolveBy,
     launch::SecondLaunch,
     panel::Mode,
@@ -60,6 +61,8 @@ pub struct Config {
     pub subtitle_scale: Vec<f32>,
     /// `RRGGBBAA`.
     pub subtitle_ground: Vec<u32>,
+    pub font_mono: String,
+    pub font_sans: String,
     pub goto_path: Vec<PathBuf>,
     pub theme: Vec<Theme>,
     pub resolve_by: ResolveBy,
@@ -107,6 +110,11 @@ impl Config {
                 value.as_u64().filter(|value| *value <= 3_600_000).map(Duration::from_millis)
             })
         };
+        let read_font = |name: &str| {
+            settings.read(name, "the name of a font that is there", |value| {
+                value.as_str().filter(|font| fonts::is_there(font)).map(str::to_owned)
+            })
+        };
         Ok(Self {
             panel_mode_cycle: settings.choose_some("panelModeCycle", &Mode::NAMES)?,
             panel_active_on_startup: settings.read("panelActiveOnStartup", "true or false", Value::as_bool)?,
@@ -151,6 +159,8 @@ impl Config {
                 "a list of colors like \"FF8000FF\"",
                 |value| read_list(value, |value| parse_ground(value.as_str()?)),
             )?,
+            font_mono: read_font("fontMono")?,
+            font_sans: read_font("fontSans")?,
             goto_path: read_folders("gotoPath", settings.value("gotoPath"), variable)?,
             theme: read_themes(given.theme.or(default.theme).unwrap_or_default())?,
             resolve_by: choose(

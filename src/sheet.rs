@@ -2,13 +2,12 @@
 //!
 //! Its coordinates are those of the mockup, logical pixels from its top left corner, whatever size it is drawn at.
 
-use crate::theme::{Color, Colors};
-use gpui::*;
-use std::{
-    borrow::Cow,
-    f32::consts::SQRT_2,
-    sync::{Arc, OnceLock},
+use crate::{
+    fonts::Fonts,
+    theme::{Color, Colors},
 };
+use gpui::*;
+use std::{borrow::Cow, f32::consts::SQRT_2, sync::Arc};
 
 /// The files of the icons and drawings, built into the executable.
 pub struct Assets;
@@ -75,18 +74,10 @@ impl Style {
         Self { weight, ..self }
     }
 
-    /// The font from the mockups. When it is not installed, GPUI takes one of its own choice.
     pub fn font(self, cx: &App) -> Font {
-        static FOUND: OnceLock<[SharedString; 2]> = OnceLock::new();
-        let found = FOUND.get_or_init(|| {
-            let installed = cx.text_system().all_font_names();
-            [["SFProNFPNL", "SF Pro Text"], ["SFMonoNFPNL", "SF Mono"]].map(|names| {
-                let first = names.iter().find(|name| installed.iter().any(|font| font == *name));
-                SharedString::from(*first.unwrap_or(&names[0]))
-            })
-        });
+        let fonts = cx.global::<Fonts>();
         Font {
-            family: found[self.family as usize].clone(),
+            family: if self.family == Family::Mono { &fonts.mono } else { &fonts.sans }.clone(),
             // Digits of equal width.
             features: FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])),
             fallbacks: None,

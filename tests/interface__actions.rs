@@ -113,7 +113,7 @@ fn i__player_is_on_its_default_keys() {
 
 // Given: no config; every default key of `error`, and those that quit, over a video, an image and an error screen, with
 // the tree and without it.
-// Expected: each does its action. Only `player` has one that quits.
+// Expected: each does its action. `q` quits only from `player`, `ctrl+q` from everywhere but where text is typed.
 #[test]
 fn i__screen_and_quitting_are_on_their_default_keys() {
     let mut app = App::open_with(MISSING, usual());
@@ -132,9 +132,12 @@ fn i__screen_and_quitting_are_on_their_default_keys() {
         (IMAGE, "q", true),
         (MISSING, "q", false),
         (VIDEO, "tab q", false),
-        (VIDEO, "lctrl+q", false),
-        (MISSING, "lctrl+q", false),
-        (VIDEO, "tab lctrl+q", false),
+        (VIDEO, "lctrl+q", true),
+        (MISSING, "lctrl+q", true),
+        (VIDEO, "tab lctrl+q", true),
+        (VIDEO, "i lctrl+q", true),
+        (VIDEO, "c lctrl+q", true),
+        (VIDEO, "tab f lctrl+q", false),
     ] {
         let mut app = App::open_with(name, usual());
         app.keys(keys);
@@ -937,10 +940,8 @@ fn i__clear_leaves_only_listed_bindings() {
     }
 }
 
-// Given: `clear` is `false` or left out; several actions bound to `null`. Then a key for `all.quit`, which is bound to
-// `null` by default.
-// Expected: the default keys of those actions do nothing, all the others still work. The given key quits, but not where
-// keys type.
+// Given: `clear` is `false` or left out; several actions bound to `null`.
+// Expected: the default keys of those actions do nothing, all the others still work.
 #[test]
 fn i__action_bound_to_null_has_no_keys() {
     let list = r#""list": [{ "player.playToggle": null }, { "player.volumeIncrease": null }, { "player.treeShow": null },
@@ -961,14 +962,7 @@ fn i__action_bound_to_null_has_no_keys() {
         assert!(app.has_tree(), "{bind}");
     }
 
-    for (name, keys, quits) in [
-        (VIDEO, "lctrl+q", true),
-        (MISSING, "lctrl+q", true),
-        (VIDEO, "tab lctrl+q", true),
-        (VIDEO, "tab f lctrl+q", false),
-    ] {
-        let mut app = App::open_with(name, bound("xkb", r#""list": [{ "all.quit": "ctrl+q" }]"#));
-        app.keys(keys);
-        assert_eq!(app.has_quit(), quits, "{name}, {keys}");
-    }
+    let mut app = App::open_with(VIDEO, bound("xkb", r#""list": [{ "all.quit": null }]"#));
+    app.key("lctrl+q");
+    assert!(!app.has_quit());
 }

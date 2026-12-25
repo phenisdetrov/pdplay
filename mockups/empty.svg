@@ -43,7 +43,7 @@
 <text x="360" y="406.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >none</text>
 <text x="296" y="442.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >error</text>
 <text x="360" y="442.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >no file given</text>
-<text x="360" y="462.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >usage: pdplay play PATH</text>
+<text x="360" y="462.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >usage: pdplay -p path</text>
 <path transform="translate(610 359)" fill="none" stroke="#7f878c" stroke-width="1.5" stroke-linejoin="round" d="M4.75 4.75V0.75H14.25V10.25H10.25M0.75 4.75H10.25V14.25H0.75Z"/>
 <rect x="284.5" y="348.5" width="351" height="175" fill="none" stroke="#3b3f42"/>
 <rect x="668" y="196" width="328" height="328" rx="0" fill="#111213" />

@@ -5,6 +5,7 @@ pub mod bitrate;
 pub mod config;
 pub mod files;
 pub mod folder;
+pub mod fonts;
 pub mod inspector;
 pub mod keys;
 pub mod launch;

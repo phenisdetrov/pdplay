@@ -2,7 +2,7 @@
 //!
 //! Lengths in `em` are parts of the size of the text. The proportions are those of mockups/subtitles.svg.
 
-use crate::sheet::Style;
+use crate::{sheet::Style, theme::Color};
 use gpui::*;
 use pdplay_engine::subtitles::{Entry, Look, Piece, Subtitles};
 use std::{collections::HashMap, sync::Arc};
@@ -19,6 +19,10 @@ const LINE: f32 = 1.3;
 const EDGE: f32 = 0.25;
 /// Between the boxes of two files, in em.
 const GAP: f32 = 0.25;
+/// The thickness of the edge of a box that is held.
+const OUTLINE: Pixels = px(2.0);
+/// Boxes side by side may lie over each other by this, which is nothing but the error of the numbers.
+const ERROR: Pixels = px(0.1);
 /// The thickness of the line under a text, in em.
 const UNDERLINE: f32 = 0.06;
 
@@ -54,6 +58,10 @@ pub struct SubtitlesView {
     /// part of the window.
     moved: Vec<Option<Point<f32>>>,
     grabbed: Option<Grabbed>,
+    /// The box of that one.
+    held: Option<Bounds<Pixels>>,
+    /// The height of what they stand above.
+    below: Pixels,
     /// What was drawn last.
     texts: Vec<Option<Text>>,
     /// The boxes that were needed last: for each file, with what they depend on.
@@ -75,8 +83,18 @@ struct Measures {
 
 impl SubtitlesView {
     pub fn new(is_visible: bool, scale: f32, ground: u32) -> Self {
-        let (moved, texts, boxes) = (Vec::new(), Vec::new(), Vec::new());
-        Self { is_visible, scale, ground, moved, grabbed: None, texts, boxes, widths: HashMap::new() }
+        Self {
+            is_visible,
+            scale,
+            ground,
+            moved: Vec::new(),
+            grabbed: None,
+            held: None,
+            below: px(0.0),
+            texts: Vec::new(),
+            boxes: Vec::new(),
+            widths: HashMap::new(),
+        }
     }
 
     pub fn reset_places(&mut self) {
@@ -106,7 +124,11 @@ impl SubtitlesView {
             return false;
         };
         let measures = self.measures(window);
-        let place = inside(place + cursor - from, self.size_of_box(file, measures, window, cx), measures.window);
+        let needed = self.size_of_box(file, measures, window, cx);
+        // The others stand as if this one was not there, so that it stops at them and does not push them away.
+        let others = self.places(files, Some(number), measures, window, cx).into_iter().enumerate();
+        let others: Vec<_> = others.filter(|(other, _)| *other != number).map(|(_, area)| area).collect();
+        let Some(place) = free(place + cursor - from, needed, &others, measures.window) else { return false };
         self.moved.resize(self.moved.len().max(number + 1), None);
         self.moved[number] = Some(point(place.x / measures.window.width, place.y / measures.window.height));
         true
@@ -128,6 +150,52 @@ impl SubtitlesView {
         Measures { window: place, size, line: whole(size * LINE, pixel), pixel }
     }
 
+    /// The box of each file. None lies over another, as far as the window has room. The one of `left_out` is not in the
+    /// way of the others.
+    fn places(
+        &mut self,
+        files: &[Arc<Subtitles>],
+        left_out: Option<usize>,
+        measures: Measures,
+        window: &Window,
+        cx: &App,
+    ) -> Vec<Bounds<Pixels>> {
+        let place = measures.window;
+        let sizes: Vec<_> = files.iter().map(|file| self.size_of_box(file, measures, window, cx)).collect();
+        let mut taken: Vec<Bounds<Pixels>> = Vec::new();
+        let mut boxes = vec![None; files.len()];
+        for (number, needed) in sizes.iter().enumerate() {
+            let Some(moved) = self.moved(number).filter(|_| left_out != Some(number)) else { continue };
+            let at = point(place.width * moved.x, place.height * moved.y);
+            let area = area_of(free(at, *needed, &taken, place).unwrap_or(inside(at, *needed, place)), *needed);
+            taken.push(area);
+            boxes[number] = Some(area);
+        }
+        let gap = measures.size * GAP;
+        let mut bottom = place.height - self.below - place.height * BELOW;
+        for (needed, area) in sizes.into_iter().zip(&mut boxes) {
+            // The place of one that was moved stays empty.
+            let mut next = bottom;
+            if area.is_none() {
+                let usual = |bottom| area_of(point(place.width / 2.0, bottom), needed);
+                let mut above = usual(bottom);
+                while let Some(other) = taken.iter().find(|other| overlap(other, &above)) {
+                    above = usual(other.top() - gap);
+                }
+                if above.top() >= px(0.0) {
+                    next = above.bottom();
+                } else {
+                    let at = point(place.width / 2.0, bottom);
+                    above = area_of(free(at, needed, &taken, place).unwrap_or(inside(at, needed, place)), needed);
+                }
+                taken.push(above);
+                *area = Some(above);
+            }
+            bottom = next - needed.height - gap;
+        }
+        boxes.into_iter().map(Option::unwrap_or_default).collect()
+    }
+
     /// Puts together what is on the screen. `below` is the height of what they stand above.
     pub fn show(
         &mut self,
@@ -137,21 +205,18 @@ impl SubtitlesView {
         window: &Window,
         cx: &App,
     ) {
+        self.below = below;
         let measures = self.measures(window);
         let Measures { window: place, size, line, pixel } = measures;
-        let middle = place.width / 2.0;
-        let mut bottom = place.height - below - place.height * BELOW;
         self.texts.clear();
         self.boxes.retain(|(known, ..)| files.iter().any(|file| Arc::ptr_eq(file, known)));
-        for (number, (file, entries)) in files.iter().zip(shown).enumerate() {
-            let moved = self.moved(number);
-            // The largest entry matters only here: going through all of them takes a while.
-            let has_box = moved.is_some() || files.len() > 1;
-            let needed = has_box.then(|| self.size_of_box(file, measures, window, cx)).unwrap_or_default();
-            let usual = point(middle, bottom);
-            let at = moved.map_or(usual, |moved| point(place.width * moved.x, place.height * moved.y));
-            let at = if has_box { inside(at, needed, place) } else { at };
-            bottom -= needed.height + size * GAP;
+        // The largest entry matters only here: going through all of them takes a while.
+        let has_boxes = files.len() > 1 || self.moved(0).is_some() || self.grabbed.is_some();
+        let places = if has_boxes { self.places(files, None, measures, window, cx) } else { Vec::new() };
+        self.held = self.grabbed.as_ref().and_then(|grabbed| places.get(grabbed.number).copied());
+        for (number, entries) in shown.iter().enumerate().take(files.len()) {
+            let usual = point(place.width / 2.0, place.height - below - place.height * BELOW);
+            let at = places.get(number).map_or(usual, |area| point(area.center().x, area.bottom()));
 
             let lines = entries.iter().flat_map(|entry| &entry.lines);
             let lines: Vec<_> = lines.flat_map(|line| self.wrap(line, measures, window, cx)).collect();
@@ -168,12 +233,15 @@ impl SubtitlesView {
         }
     }
 
-    pub fn paint(&self, window: &mut Window, cx: &mut App) {
+    pub fn paint(&self, accent: Color, window: &mut Window, cx: &mut App) {
         for (area, text) in self.texts.iter().flatten().flat_map(|text| &text.lines) {
             window.paint_quad(fill(*area, rgba(self.ground)));
             let origin = point(area.center().x - text.width / 2.0, area.origin.y);
             let painted = text.paint(origin, area.size.height, TextAlign::Left, None, window, cx);
             debug_assert!(painted.is_ok(), "{painted:?}");
+        }
+        if let Some(held) = self.held {
+            window.paint_quad(outline(held, rgb(accent), BorderStyle::Solid).border_widths(OUTLINE));
         }
     }
 
@@ -195,7 +263,9 @@ impl SubtitlesView {
             }
             most = most.max(count);
         }
-        let needed = size(measures.size * (widest + EDGE * 2.0), measures.line * most as f32);
+        // Whole pixels, like the lines in it.
+        let width = measures.pixel * (measures.size * (widest + EDGE * 2.0) / measures.pixel).ceil();
+        let needed = size(width, measures.line * most as f32);
         self.boxes.push((file.clone(), depends_on, needed));
         needed
     }
@@ -277,4 +347,36 @@ fn inside(place: Point<Pixels>, needed: Size<Pixels>, window: Size<Pixels>) -> P
     let side = (needed.width / 2.0).min(window.width / 2.0);
     let height = needed.height.min(window.height);
     point(place.x.clamp(side, window.width - side), place.y.clamp(height, window.height))
+}
+
+/// The box that stands at a place.
+fn area_of(at: Point<Pixels>, size: Size<Pixels>) -> Bounds<Pixels> {
+    Bounds::new(point(at.x - size.width / 2.0, at.y - size.height), size)
+}
+
+fn overlap(one: &Bounds<Pixels>, other: &Bounds<Pixels>) -> bool {
+    let is_shared = |start: Pixels, end: Pixels| end - start > ERROR;
+    is_shared(one.left().max(other.left()), one.right().min(other.right()))
+        && is_shared(one.top().max(other.top()), one.bottom().min(other.bottom()))
+}
+
+/// The nearest place where a box of this size is inside of the window and not over one of the others.
+fn free(
+    place: Point<Pixels>,
+    needed: Size<Pixels>,
+    taken: &[Bounds<Pixels>],
+    window: Size<Pixels>,
+) -> Option<Point<Pixels>> {
+    let wanted = inside(place, needed, window);
+    // In each direction the nearest one is either as wanted or right beside another box.
+    let beside = taken.iter().flat_map(|other| [other.left() - needed.width / 2.0, other.right() + needed.width / 2.0]);
+    let across: Vec<Pixels> = beside.chain([wanted.x]).collect();
+    let upright = taken.iter().flat_map(|other| [other.top(), other.bottom() + needed.height]).chain([wanted.y]);
+    let places = upright.flat_map(|y| across.iter().map(move |x| point(*x, y)));
+    let is_free = |at: &Point<Pixels>| {
+        let area = area_of(*at, needed);
+        inside(*at, needed, window) == *at && !taken.iter().any(|other| overlap(other, &area))
+    };
+    let far = |at: &Point<Pixels>| f32::from(at.x - wanted.x).hypot((at.y - wanted.y).into());
+    places.filter(is_free).min_by(|one, other| far(one).total_cmp(&far(other)))
 }

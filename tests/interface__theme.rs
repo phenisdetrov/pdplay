@@ -294,3 +294,34 @@ fn i__theme_cycle_goes_through_themes() {
         }
     }
 }
+
+// Given: a paused video with a subtitle and the panel, and the screen without a file, with the usual fonts and with
+// another one in the place of each.
+// Expected: `fontMono` changes the panel and the log and nothing else, `fontSans` the subtitle and the drop field.
+#[test]
+fn i__texts_have_fonts_of_config() {
+    let folder = Folder::new();
+    folder.write("a.srt", "1\n0:0:0,0 --> 0:1:0,0\nSome text");
+    let shots = |fonts: &str| {
+        let config = parse(&format!(r#"{{ "behaviour": [{fonts}] }}"#)).unwrap();
+        let paths = [Some(media("subtitles/only_ass.mkv")), None];
+        paths.map(|path| {
+            let subtitles = path.iter().map(|_| "a.srt".into()).collect();
+            let launch = Launch { wd: folder.path(""), path, subtitles };
+            let mut app =
+                Setup::new(launch).config(Config { message_timeout: Default::default(), ..config.clone() }).start();
+            app.key("space");
+            app.wait(2.0);
+            app.shot()
+        })
+    };
+    let before = shots("");
+    let (panel, above) = ((0.0..1280.0, PANEL..720.0), (0.0..1280.0, 0.0..PANEL));
+    let (log, drop) = ((280.0..640.0, 340.0..530.0), (660.0..1000.0, 200.0..530.0));
+    for (font, is_mono) in [(r#"{ "fontMono": "DejaVu Serif" }"#, true), (r#"{ "fontSans": "DejaVu Serif" }"#, false)] {
+        let after = shots(font);
+        for (index, part, of_mono) in [(0, &panel, true), (0, &above, false), (1, &log, true), (1, &drop, false)] {
+            assert_eq!(after[index].is_same(&before[index], part.clone()), is_mono != of_mono, "{font} {part:?}");
+        }
+    }
+}

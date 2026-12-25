@@ -114,6 +114,8 @@ fn i__left_out_setting_has_its_default() {
         has_subtitles: true,
         subtitle_scale: vec![1.0, 1.5, 2.0, 0.75],
         subtitle_ground: vec![0x080808bf, 0x000000ff, 0],
+        font_mono: "monospace".to_owned(),
+        font_sans: "sans-serif".to_owned(),
         goto_path: vec![media("").components().collect()],
         theme: vec![
             Theme {
@@ -153,6 +155,8 @@ fn i__left_out_setting_has_its_default() {
         r#"{ "defaultSubtitle": false }"#,
         r#"{ "subtitleScale": [300] }"#,
         r#"{ "subtitleBackgroundColor": ["10203040"] }"#,
+        r#"{ "fontMono": "DejaVu Sans Mono" }"#,
+        r#"{ "fontSans": "DejaVu Sans" }"#,
         r#"{ "gotoPath": ["/"] }"#,
     ];
     let without = |left_out: usize| {
@@ -179,6 +183,8 @@ fn i__left_out_setting_has_its_default() {
         has_subtitles: false,
         subtitle_scale: vec![3.0],
         subtitle_ground: vec![0x10203040],
+        font_mono: "DejaVu Sans Mono".to_owned(),
+        font_sans: "DejaVu Sans".to_owned(),
         goto_path: vec!["/".into()],
         ..default.clone()
     };
@@ -203,6 +209,8 @@ fn i__left_out_setting_has_its_default() {
         Config { has_subtitles: default.has_subtitles, ..all() },
         Config { subtitle_scale: default.subtitle_scale.clone(), ..all() },
         Config { subtitle_ground: default.subtitle_ground.clone(), ..all() },
+        Config { font_mono: default.font_mono.clone(), ..all() },
+        Config { font_sans: default.font_sans.clone(), ..all() },
         Config { goto_path: default.goto_path.clone(), ..all() },
     ];
     assert_eq!(expected.len(), list.len());
@@ -365,6 +373,37 @@ fn i__folders_to_go_to_must_exist() {
     }
 }
 
+// Given: fonts that are there, in other letters too, the names that every system has, and
+// fonts that are not there, also with signs that mean something to the system.
+// Expected: those that are there are taken, the others are refused with the setting and the name.
+#[test]
+fn i__font_must_be_there() {
+    for setting in ["fontMono", "fontSans"] {
+        let read = |name: &str| parse(&settings(&format!(r#"{{ "{setting}": {} }}"#, json!(name))));
+        for name in ["monospace", "sans-serif", "DejaVu Sans", "dejavu sans mono"] {
+            let config = read(name).unwrap();
+            assert_eq!(if setting == "fontMono" { config.font_mono } else { config.font_sans }, name);
+        }
+        for name in [
+            "No Such Font",
+            "DejaVu Sans:bold",
+            "DejaVu Sans-12",
+            "DejaVu Sans,Arial",
+            "DejaVu Sans Condensed",
+            "DejaVu",
+            "-v",
+            " ",
+            "é",
+        ] {
+            let error = read(name).unwrap_err();
+            assert!(error.contains(setting) && error.contains(name), "{name}: {error}");
+        }
+        for wrong in ["1", r#"["DejaVu Sans"]"#, "null"] {
+            assert!(parse(&settings(&format!(r#"{{ "{setting}": {wrong} }}"#))).unwrap_err().contains(setting));
+        }
+    }
+}
+
 // Given: no config; the variable HOME that is not set, empty, not a full path, or leads to no folder. Then a config with
 // another folder to go to, and no home folder.
 // Expected: the player does not start and writes that `gotoPath` is wrong. With the config it does not need the home
@@ -466,6 +505,8 @@ fn i__wrong_config_stops_start() {
         (list(r#"{ "line.selectEnd": "x" }"#), "line.selectEnd"),
         (settings(r#"{ "gotoPath": ["/no/such/folder"] }"#), "/no/such/folder"),
         (settings(r#"{ "gotoPath": ["$NO_SUCH/folder"] }"#), "NO_SUCH"),
+        (settings(r#"{ "fontMono": "No Such Font" }"#), "No Such Font"),
+        (settings(r#"{ "fontSans": "" }"#), "fontSans"),
         (settings(r#"{ "panelModeCycle": [] }"#), "panelModeCycle"),
         (r#"{ "bind": { "resolveBy": "layout" } }"#.into(), "layout"),
         (r#"{ "bind": { "resolveBy": null } }"#.into(), "resolveBy"),
@@ -558,7 +599,7 @@ fn i__default_config_describes_every_setting() {
         line.deleteBackWord ctrl+backspace, line.deleteForwardWord ctrl+shift+backspace, \
         line.deleteBackBigWord alt+backspace, line.deleteForwardBigWord alt+shift+backspace, line.copy ctrl+c, \
         line.cut ctrl+x, line.paste ctrl+v, line.undo ctrl+z, line.redo ctrl+shift+z, error.treeShow tab, \
-        error.copyReport ctrl+c, all.volumeMute m, all.panelModeCycle shift+p, all.themeCycle t, all.quit null";
+        error.copyReport ctrl+c, all.volumeMute m, all.panelModeCycle shift+p, all.themeCycle t, all.quit ctrl+q";
     let bindings: Vec<String> = config["bind"]["list"]
         .as_array()
         .unwrap()
@@ -603,6 +644,8 @@ fn i__default_config_describes_every_setting() {
         ("defaultSubtitle", json!(true), &["true", "false"]),
         ("subtitleScale", json!([100, 150, 200, 75]), &["a list", "percent", "from 10 to 1000"]),
         ("subtitleBackgroundColor", json!(["080808BF", "000000FF", "00000000"]), &["a list", "RRGGBBAA"]),
+        ("fontMono", json!("monospace"), &["the name of a font", "monospace"]),
+        ("fontSans", json!("sans-serif"), &["the name of a font", "sans-serif"]),
         ("gotoPath", json!(["$HOME"]), &["a list", "full paths", "$NAME"]),
     ];
     let items = config["behaviour"].as_array().unwrap();

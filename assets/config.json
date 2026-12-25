@@ -333,8 +333,8 @@
         "description": "Switches to the next theme of theme, after the last one to the first."
       },
       {
-        "all.quit": null,
-        "description": "Quits the player."
+        "all.quit": "ctrl+q",
+        "description": "Quits the player, also when no file is open or something is shown over it."
       }
     ]
   },
@@ -414,6 +414,14 @@
     {
       "subtitleBackgroundColor": ["080808BF", "000000FF", "00000000"],
       "description": "The color under the lines of the subtitles, the last two digits tell how opaque it is. The first one is used at start, player.subtitleBackgroundColorCycle switches to the next one. Values: a list of colors like \"RRGGBBAA\"."
+    },
+    {
+      "fontMono": "monospace",
+      "description": "The font of the panel, the file tree and everything else with letters of equal width. Values: the name of a font of the system as `fc-list : family` prints it, or \"monospace\" for the one that the system uses."
+    },
+    {
+      "fontSans": "sans-serif",
+      "description": "The font of the subtitles and of the drop field. Values: the name of a font of the system as `fc-list : family` prints it, or \"sans-serif\" for the one that the system uses."
     },
     {
       "gotoPath": ["$HOME"],

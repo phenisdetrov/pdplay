@@ -3,7 +3,7 @@
 What is it: how the subtitles of the open file look, where they stand and how they are moved.
 What isn't it: which subtitles there are and what their text is (media__subtitles.md).
 
-Each file with subtitles has a box that is not seen: as large as its largest entry needs, always the same. It only tells where the subtitles stand over each other and where they run into the edge of the window.
+Each file with subtitles has a box: as large as its largest entry needs, always the same. It tells where the subtitles stand over each other and where they run into each other and into the edge of the window. It is seen only while it is held with the mouse.
 
 **When they are there**
 
@@ -33,8 +33,10 @@ Each file with subtitles has a box that is not seen: as large as its largest ent
 |----------|------|--------|
 | They stand at the bottom in the middle, the text at the lower edge of the box, those of several files over each other, the first one lowest | tests/interface__subtitles.rs i__files_stand_over_each_other - one file and three | OK |
 | While the panel is visible they stand above it | tests/interface__subtitles.rs i__usual_place_is_above_panel - all modes of the panel | OK |
-| Pressing the left button on a text and moving the mouse moves its box, up to the edges of the window; one that is moved stays there when the panel comes | tests/interface__subtitles.rs i__text_is_moved_with_mouse - also far outside of the window<br>tests/interface__subtitles.rs i__usual_place_is_above_panel - shows the panel afterwards | OK |
-| A press without a movement changes nothing; the wheel and the other buttons work as on the picture below, and so does the left button while the pipette is shown | tests/interface__subtitles.rs i__other_buttons_go_to_picture_below - a click, the wheel, the middle button and the pipette | OK |
+| Pressing the left button on a text and moving the mouse moves its box, up to the edges of the window and to the other boxes, and past those to where there is room again; one that is moved stays there when the panel comes | tests/interface__subtitles.rs i__text_is_moved_with_mouse - also far outside of the window<br>tests/interface__subtitles.rs i__usual_place_is_above_panel - shows the panel afterwards | OK |
+| While a box is held, its edge is drawn as a line of the color `accent` of the theme, 2 wide, also while it has no text | tests/interface__subtitles.rs i__held_box_has_outline - a press, a movement and a release in two themes | -- |
+| No two boxes lie over each other, also when the panel comes, the scale changes or the window gets another size: those that were moved stay where they are if they can, those at their usual place stand above what is in their way, or else in the nearest place that is free. Only when the window has no place for all of them this does not hold | tests/interface__subtitles.rs i__boxes_do_not_overlap - pulls one of three over the others, then changes the panel, the scale and the window<br>tests/interface__subtitles.rs i__box_goes_past_others - pulls one along and across another | -- |
+| A press without a movement moves nothing; the wheel and the other buttons work as on the picture below, and so does the left button while the pipette is shown | tests/interface__subtitles.rs i__other_buttons_go_to_picture_below - a click, the wheel, the middle button and the pipette | OK |
 | The place is a part of the window: in a window of another size it is the same part, still inside the window | tests/interface__subtitles.rs i__place_is_part_of_window - larger and smaller windows | OK |
 | `player.subtitlePlaceReset` brings all of them back to their usual places | tests/interface__subtitles.rs i__key_brings_subtitles_back - moves two of them first | OK |
 | The next file in the window finds visibility, scale, background and places as they were | tests/interface__subtitles.rs i__next_file_finds_subtitles_as_they_were - also with an image in between | OK |

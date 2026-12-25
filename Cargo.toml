@@ -8,6 +8,8 @@ resolver = "3"
 name = "pdplay"
 version = "0.1.0"
 edition = "2024"
+description = "A viewer for video, audio and images"
+license = "GPL-3.0-only"
 autotests = false
 
 [dependencies]

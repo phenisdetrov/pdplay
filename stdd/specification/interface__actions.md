@@ -102,7 +102,7 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `all.volumeMute` | mutes the sound or brings it back | `m` |
 | `all.panelModeCycle` | switches to the next panel mode of `panelModeCycle`, after the last one to the first | `shift+p` |
 | `all.themeCycle` | switches to the next theme of `theme`, after the last one to the first | `t` |
-| `all.quit` | quits the player | `null` |
+| `all.quit` | quits the player | `ctrl+q` |
 
 | Criteria | Test | Status |
 |----------|------|--------|
