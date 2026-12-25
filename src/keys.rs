@@ -1,7 +1,7 @@
 //! How a combination of keys is written in the config, and which one is pressed.
 
 use gpui_platform_linux::RawKey;
-use std::{cell::LazyCell, env, ffi::OsString, fmt, str::FromStr};
+use std::{cell::LazyCell, env, ffi::OsString, fmt, str::FromStr, time::Duration};
 use xkbcommon::xkb::{self, Keycode, Keymap, Keysym, compose};
 
 /// How a pressed key is recognized.
@@ -144,6 +144,7 @@ impl Combination {
 
 /// A key that has just been pressed, or is still held and repeats.
 pub struct Press {
+    pub code: Keycode,
     /// Its name, unless it is a modifier.
     key: Option<&'static str>,
     /// What is held with it, left and right.
@@ -160,16 +161,21 @@ pub struct Keyboard {
     /// The first Latin layout of the keymap.
     latin: Option<u32>,
     held: Vec<Keycode>,
+    /// How long a key is held before it repeats, `None` when keys do not repeat.
+    pub delay: Option<Duration>,
     /// Puts together signs that take several keys. Its rules take long to read and only typing needs them.
     compose: LazyCell<Option<compose::State>>,
 }
 
+/// Until the system tells it.
+const DELAY: Duration = Duration::from_millis(500);
 /// The kernel's codes are smaller than those of xkb by this.
 const XKB_OFFSET: u32 = 8;
 
 impl Keyboard {
     pub fn new(by: ResolveBy) -> Self {
-        Self { by, keymap: None, latin: None, held: Vec::new(), compose: LazyCell::new(new_compose) }
+        let compose = LazyCell::new(new_compose as fn() -> _);
+        Self { by, keymap: None, latin: None, held: Vec::new(), delay: Some(DELAY), compose }
     }
 
     pub fn follow(&mut self, key: RawKey) -> Option<Press> {
@@ -178,6 +184,7 @@ impl Keyboard {
                 self.latin = (0..keymap.num_layouts()).find(|layout| is_latin(&keymap, *layout));
                 self.keymap = Some(keymap);
             }
+            RawKey::Delay(delay) => self.delay = delay,
             RawKey::Focused(held) => self.held = held,
             RawKey::Released(code) => self.held.retain(|held| *held != code),
             RawKey::Pressed(code, sign, text) => {
@@ -185,12 +192,25 @@ impl Keyboard {
                 if !is_repeated {
                     self.held.push(code);
                 }
-                let modifiers = SIDES.map(|sides| sides.map(|key| self.held.iter().any(|held| self.is(*held, key))));
-                let key = KEYS.into_iter().find(|key| self.is(code, *key)).map(|(name, ..)| name);
-                return Some(Press { key, modifiers, is_repeated, sign, text });
+                return Some(Press { sign, text, ..self.press(code, is_repeated) });
             }
         }
         None
+    }
+
+    fn press(&self, code: Keycode, is_repeated: bool) -> Press {
+        let modifiers = SIDES.map(|sides| sides.map(|key| self.held.iter().any(|held| self.is(*held, key))));
+        let key = KEYS.into_iter().find(|key| self.is(code, *key)).map(|(name, ..)| name);
+        Press { code, key, modifiers, is_repeated, sign: Keysym::from(0), text: String::new() }
+    }
+
+    pub fn holds(&self, code: Keycode) -> bool {
+        self.held.contains(&code)
+    }
+
+    /// Presses a key once more, if it is still held. That has no text.
+    pub fn repeat(&self, code: Keycode) -> Option<Press> {
+        self.holds(code).then(|| self.press(code, true))
     }
 
     /// The text that a press adds to what is being typed.

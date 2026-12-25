@@ -770,7 +770,8 @@ fn i__filter_works_as_it_is_typed() {
     assert!(!app.shot().is_same(&idle, (560.0..700.0, 555.0..600.0)));
     assert_eq!(app.tree(|tree| tree.parent_names().count()), 1);
     app.key("backspace");
-    (0..3).for_each(|_| app.hold("backspace"));
+    app.hold_long("backspace");
+    app.wait(0.06);
     app.let_go("backspace");
     assert_eq!((app.line().as_str(), app.names().len()), ("f|", 5));
 
@@ -1664,12 +1665,13 @@ fn i__long_name_is_cut_in_middle() {
 // smaller with it. It never gets larger than in the mockup.
 #[test]
 fn i__tree_gets_smaller_in_small_window() {
-    let folder = Folder::with(&["b"]);
-    folder.copy("audio.flac", "a");
+    // In a folder of its own, or the left column shows what other tests have made.
+    let folder = Folder::with(&["in/b"]);
+    folder.copy("audio.flac", "in/a");
     for (width, height, scale) in
         [(1000.0, 244.0, 0.5), (400.0, 600.0, 0.5), (600.0, 366.0, 0.75), (1600.0, 1000.0, 1.0)]
     {
-        let mut app = Setup::new(launch_in(&folder.path(""), "a")).config(all_items()).size(width, height).start();
+        let mut app = Setup::new(launch_in(&folder.path("in"), "a")).config(all_items()).size(width, height).start();
         app.go("tab");
         let shot = app.shot();
         let (left, top) = ((width - 800.0 * scale) / 2.0, (height - 488.0 * scale) / 2.0);

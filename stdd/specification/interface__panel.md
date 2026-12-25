@@ -45,6 +45,14 @@ The panel has only the controls that the open file has a use for:
 | When the duration of a file is unknown, the timeline is hatched, shows no played part and does not respond to the cursor, and the panel says "can’t seek" after the position | tests/interface__panel.rs i__timeline_of_unknown_duration_is_hatched - a file without one | OK |
 | The time and "can’t seek" are not shown when they would be closer than 24 pixels to the next control | tests/interface__panel.rs i__time_needs_24_pixels - narrows the window | OK |
 
+**The pressed key**
+
+| Criteria | Test | Status |
+|----------|------|--------|
+| Every action that a key asks for is shown on the panel after the buttons in the place of the time, the key and the action as the config names them: `b: player.backgroundCycle`; all of it in the color `accent` | tests/interface__panel.rs i__pressed_key_is_shown_in_place_of_time - files of each kind, keys of every place<br>tests/interface__panel.rs i__pressed_key_looks_as_in_mockup - measures it | OK |
+| It stays for `messageTimeout` and as long as the key is held; the next one takes its place at once; with 0 it is not shown | tests/interface__panel.rs i__pressed_key_stays_for_its_timeout - presses and holds keys | OK |
+| When it would be closer than 24 pixels to the next control or to the edge of the window, it is not shown and the time stays | tests/interface__panel.rs i__pressed_key_needs_24_pixels - narrows the window | OK |
+
 **When it is visible**
 
 | Criteria | Test | Status |
@@ -55,5 +63,7 @@ The panel has only the controls that the open file has a use for:
 | In the `hover` mode it stays while a slider is dragged; when the drag ends with the cursor outside, it hides 300 ms later | tests/interface__panel.rs i__hover_mode_stays_while_slider_is_dragged - drags a slider out | OK |
 | In the `hover` mode nothing else brings it up | tests/interface__panel.rs i__hover_mode_ignores_everything_else - keys, the wheel and other things | OK |
 | In the `toggle` mode the panel lies over the picture as in `hover`, but only `player.panelToggle` shows and hides it, at once; the cursor does neither | tests/interface__panel.rs i__toggle_mode_obeys_only_its_key - the key, the cursor and other files | OK |
-| The `toggle` mode begins with the panel hidden; in the other modes `player.panelToggle` does nothing | tests/interface__panel.rs i__toggle_mode_obeys_only_its_key - the start and a switch of the mode<br>tests/interface__panel.rs i__other_modes_ignore_key_of_toggle_mode - the key in both | OK |
+| When the player starts in the `toggle` mode, `panelActiveOnStartup` says whether the panel is shown | tests/interface__panel.rs i__config_says_whether_panel_is_there_at_start - both values in each mode | OK |
+| When the mode switches to `toggle`, the panel stays as it is, shown or hidden | tests/interface__panel.rs i__switch_to_toggle_mode_leaves_panel - from both other modes | OK |
+| In the other modes `player.panelToggle` does nothing | tests/interface__panel.rs i__other_modes_ignore_key_of_toggle_mode - the key in both | OK |
 | The player starts in the first mode of `panelModeCycle`, `all.panelModeCycle` switches to the next one, after the last one to the first | tests/interface__panel.rs i__modes_are_those_of_config - lists of one, two and three modes | OK |

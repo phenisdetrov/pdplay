@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="1194" viewBox="0 0 1360 1194">
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="1286" viewBox="0 0 1360 1286">
   <title>pdplay: the panel</title>
   <!--
     1 unit = 1 logical pixel.
@@ -16,6 +16,7 @@
     Unknown duration: the timeline is hatched, and the note "can’t seek" stands in the place of the duration.
     Text: SF Mono Semibold 14, the duration and the note in Regular. The position begins 16 after the buttons, one character before
     the duration. Both are shown when at least 24 is left between them and the icon of the next control.
+    A pressed key and its action take their place, all of it in the color accent, the key in Semibold, the action in Regular.
     The time at the cursor: a box 28 high, 8 above the timeline, 8 around the text, centered on the cursor but always whole inside
     the window, with a line down through the timeline. It has the lower one of the shadows of the boxes.
     The colors are those of the theme dark, by their names in the config: background #111213, surface #1c1e20, raised #2b2f32,
@@ -35,7 +36,7 @@
     <filter id="b2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
     <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M-2 10L10 -2M-2 2L2 -2M6 10L10 6" stroke="#4a5055" stroke-width="2.5"/></pattern>
     </defs>
-<rect x="0" y="0" width="1360" height="1194" rx="0" fill="#6d7f84" />
+<rect x="0" y="0" width="1360" height="1286" rx="0" fill="#6d7f84" />
 <text x="40" y="48" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >playing, the cursor over the next button</text>
 <g id="panel" transform="translate(40 60)">
 <rect x="0" y="0" width="1280" height="52" rx="0" fill="#1c1e20" />
@@ -887,8 +888,169 @@
 <rect x="782" y="-36" width="77" height="28" rx="3" fill="#1c1e20" />
 <rect x="782.5" y="-35.5" width="76" height="27" rx="2.5" fill="none" stroke="#4a5055" stroke-opacity="1"/>
 <text x="820.5" y="-17" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="middle" >1:20:05</text></g>
-<text x="40" y="722" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >the theme light</text>
-<g id="panel-light" transform="translate(40 734)">
+<text x="40" y="722" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >the key b has just been pressed</text>
+<g id="panel-key" transform="translate(40 734)">
+<rect x="0" y="0" width="1280" height="52" rx="0" fill="#1c1e20" />
+<rect x="0" y="0" width="1280" height="12" rx="0" fill="#111213" />
+<rect x="0" y="0" width="460.79999999999995" height="12" rx="0" fill="#4a5055" />
+<rect x="10" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="20" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="30" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="40" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="51" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="61" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="71" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="81" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="92" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="102" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="112" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="122" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="133" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="143" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="153" y="3" width="1" height="9" rx="0" fill="#dfe3e5" />
+<rect x="163" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="174" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="184" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="194" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="204" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="215" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="225" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="235" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="245" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="256" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="266" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="276" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="286" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="296" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="307" y="3" width="1" height="9" rx="0" fill="#dfe3e5" />
+<rect x="317" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="327" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="337" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="348" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="358" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="368" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="378" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="389" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="399" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="409" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="419" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="430" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="440" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="450" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="460" y="3" width="1" height="9" rx="0" fill="#dfe3e5" />
+<rect x="471" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="481" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="491" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="501" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="512" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="522" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="532" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="542" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="552" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="563" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="573" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="583" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="593" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="604" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="614" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="624" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="634" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="645" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="655" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="665" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="675" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="686" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="696" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="706" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="716" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="727" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="737" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="747" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="757" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="768" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="778" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="788" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="798" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="808" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="819" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="829" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="839" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="849" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="860" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="870" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="880" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="890" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="901" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="911" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="921" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="931" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="942" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="952" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="962" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="972" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="983" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="993" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1003" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1013" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1024" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="1034" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1044" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1054" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1064" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1075" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="1085" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1095" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1105" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1116" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1126" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="1136" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1146" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1157" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1167" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1177" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="1187" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1198" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1208" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1218" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1228" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="1239" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1249" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1259" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1269" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="0" y="0" width="1280" height="1" rx="0" fill="#3b3f42" />
+<rect x="0" y="12" width="1280" height="1" rx="0" fill="#3b3f42" />
+<rect x="459.79999999999995" y="0" width="2" height="13" rx="0" fill="#e2503c" />
+<path d="M454.79999999999995 0H466.79999999999995V4L460.79999999999995 10L454.79999999999995 4Z" fill="#e2503c"/>
+<g color="#dfe3e5" >
+<use href="#pause" x="10" y="22" width="20" height="20"/></g>
+<rect x="40" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<g color="#dfe3e5" >
+<use href="#previous" x="50" y="22" width="20" height="20"/></g>
+<rect x="80" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<g color="#dfe3e5" >
+<use href="#next" x="90" y="22" width="20" height="20"/></g>
+<rect x="120" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<g color="#7f878c" >
+<use href="#repeat" x="130" y="22" width="20" height="20"/></g>
+<rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<text x="176" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#e2503c" text-anchor="start" >b:</text>
+<text x="201.95" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#e2503c" text-anchor="start" >player.backgroundCycle</text>
+<text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
+<rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<g color="#7f878c" >
+<use href="#speed" x="1058" y="22" width="20" height="20"/></g>
+<rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<text x="1038" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >100</text>
+<rect x="876" y="26" width="120" height="13" rx="0" fill="#111213" />
+<rect x="876" y="26" width="48" height="13" rx="0" fill="#4a5055" />
+<rect x="923" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<g color="#7f878c" >
+<use href="#volume" x="844" y="22" width="20" height="20"/></g>
+<rect x="832" y="13" width="1" height="39" rx="0" fill="#3b3f42" /></g>
+<text x="40" y="814" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >the theme light</text>
+<g id="panel-light" transform="translate(40 826)">
 <rect x="0" y="0" width="1280" height="52" rx="0" fill="#e6e9ea" />
 <rect x="0" y="0" width="1280" height="12" rx="0" fill="#c6cbce" />
 <rect x="0" y="0" width="460.79999999999995" height="12" rx="0" fill="#9aa2a7" />
@@ -1050,8 +1212,8 @@
 <g color="#626a6f" >
 <use href="#volume" x="844" y="22" width="20" height="20"/></g>
 <rect x="832" y="13" width="1" height="39" rx="0" fill="#b0b7bb" /></g>
-<text x="40" y="814" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >608 wide: the narrowest with full sliders</text>
-<g id="panel-608" transform="translate(40 826)">
+<text x="40" y="906" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >608 wide: the narrowest with full sliders</text>
+<g id="panel-608" transform="translate(40 918)">
 <rect x="0" y="0" width="608" height="52" rx="0" fill="#1c1e20" />
 <rect x="0" y="0" width="608" height="12" rx="0" fill="#111213" />
 <rect x="0" y="0" width="218.88" height="12" rx="0" fill="#4a5055" />
@@ -1108,8 +1270,8 @@
 <rect x="251" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#volume" x="172" y="22" width="20" height="20"/></g></g>
-<text x="40" y="906" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >488 wide: the narrowest with numbers</text>
-<g id="panel-488" transform="translate(40 918)">
+<text x="40" y="998" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >488 wide: the narrowest with numbers</text>
+<g id="panel-488" transform="translate(40 1010)">
 <rect x="0" y="0" width="488" height="52" rx="0" fill="#1c1e20" />
 <rect x="0" y="0" width="488" height="12" rx="0" fill="#111213" />
 <rect x="0" y="0" width="175.68" height="12" rx="0" fill="#4a5055" />
@@ -1166,8 +1328,8 @@
 <rect x="227" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#volume" x="172" y="22" width="20" height="20"/></g></g>
-<text x="40" y="998" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >396 wide</text>
-<g id="panel-396" transform="translate(40 1010)">
+<text x="40" y="1090" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >396 wide</text>
+<g id="panel-396" transform="translate(40 1102)">
 <rect x="0" y="0" width="396" height="52" rx="0" fill="#1c1e20" />
 <rect x="0" y="0" width="396" height="12" rx="0" fill="#111213" />
 <rect x="0" y="0" width="142.56" height="12" rx="0" fill="#4a5055" />
@@ -1222,8 +1384,8 @@
 <rect x="231" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#volume" x="176" y="22" width="20" height="20"/></g></g>
-<text x="40" y="1090" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >608 wide, unknown duration</text>
-<g id="panel-no-seek-608" transform="translate(40 1102)">
+<text x="40" y="1182" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#fff" text-anchor="start" >608 wide, unknown duration</text>
+<g id="panel-no-seek-608" transform="translate(40 1194)">
 <rect x="0" y="0" width="608" height="52" rx="0" fill="#1c1e20" />
 <rect x="0" y="0" width="608" height="12" rx="0" fill="#111213" />
 <rect x="0" y="0" width="608" height="12" rx="0" fill="url(#hatch)" />

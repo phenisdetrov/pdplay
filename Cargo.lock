@@ -4294,6 +4294,7 @@ dependencies = [
  "kamadak-exif",
  "png",
  "resvg",
+ "rustix",
 ]
 
 [[package]]

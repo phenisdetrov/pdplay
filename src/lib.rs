@@ -10,6 +10,7 @@ pub mod keys;
 pub mod launch;
 pub mod line;
 pub mod opening;
+pub mod osd;
 pub mod panel;
 pub mod picture;
 pub mod pipette;

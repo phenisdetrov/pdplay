@@ -21,6 +21,7 @@ The config is JSON. `behaviour` holds the settings below, `bind` the keys of the
 | Setting | Values | Default | What it is | Used in |
 |---------|--------|---------|------------|---------|
 | `panelModeCycle` | a list of `toggle`, `always`, `hover` | `["toggle", "always", "hover"]` | the modes of the panel | interface__panel.md |
+| `panelActiveOnStartup` | `true`, `false` | `true` | whether the panel is shown at start when the first of `panelModeCycle` is `toggle` | interface__panel.md |
 | `defaultVolume` | from 0 to 250 | 100 | the volume at start, in percent | interface__panel.md |
 | `defaultSpeed` | from 25 to 300 in steps of 25 | 100 | the speed at start, in percent | interface__panel.md |
 | `secondLaunch` | `replace`, `instance` | `replace` | what launching with another file does while the player is open | interface__window.md |
@@ -32,6 +33,9 @@ The config is JSON. `behaviour` holds the settings below, `bind` the keys of the
 | `bitrateUnit` | `bit`, `byte` | `bit` | the unit of every bitrate; sizes are always in bytes | interface__bitrate.md, interface__inspector.md |
 | `speedStep` | 25, 50, 75, 100 | 25 | the step of `player.speedIncrease` and `player.speedDecrease`, in percent | interface__actions.md |
 | `volumeStep` | whole numbers from 1 to 100 | 2 | the step of `player.volumeIncrease` and `player.volumeDecrease`, in percent | interface__actions.md |
+| `repeatRate` | whole numbers from 1 to 100 | 20 | how many times a second a held key does its action | interface__actions.md |
+| `messageTimeout` | whole numbers from 0 to 3600000 | 1000 | how long the panel shows the pressed key, in milliseconds | interface__panel.md |
+| `osdTimeout` | whole numbers from 0 to 3600000 | 1000 | how long the OSD is shown, in milliseconds | interface__osd.md |
 | `gotoPath` | a list of full paths of folders, `$NAME` in them is a variable of the environment | `["$HOME"]` | the folders that `tree.goTo` goes to | interface__tree.md |
 | `resolveBy`, in `bind` | `scancode`, `xkb` | `scancode` | how a pressed key is recognized | interface__keys.md |
 

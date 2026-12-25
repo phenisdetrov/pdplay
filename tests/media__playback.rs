@@ -1,12 +1,13 @@
 use crate::support::*;
 use pdplay_engine::{
+    file::{Cover, Opened},
     picture::Picture,
-    playback::{Settings, Step},
+    playback::{Player, Settings, Step},
     sound::SoundFormat,
     track::{Advance, Place, Timed, Track},
 };
 use std::{
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex, Weak},
     thread,
     time::{Duration, Instant},
 };
@@ -333,6 +334,78 @@ fn i__gap_in_pictures_keeps_last_one() {
     }
     playing.wait(0.51);
     assert_eq!(number(&playing.picture()), 262);
+}
+
+// Given: a sound whose cover does not get decoded before it is let to, while the sound plays and while it is paused.
+// Expected: the sound is heard from its beginning at once. The cover appears as soon as it is decoded, and until then
+// the player says that something will change.
+#[test]
+fn i__cover_does_not_delay_sound() {
+    for is_paused in [false, true] {
+        let gate = Arc::new(Mutex::new(()));
+        let (held, waits) = (gate.lock().unwrap(), gate.clone());
+        let cover = move || {
+            drop(waits.lock().unwrap());
+            Some(Picture::of_bytes(&[1, 2, 3], 3, (1, 1), false))
+        };
+        let mut playing = Playing::with(Opened { cover: Some(Box::new(cover)), ..open(AUDIO) }, USUAL);
+        assert!(playing.loudness(0.02) > 0.05);
+        playing.wait(0.98);
+        assert_near(playing.position(), 1.0, 0.03);
+        assert!(playing.player.picture().is_none() && playing.player.has_pictures());
+        playing.player.set_playing(!is_paused);
+        assert!(playing.player.is_changing());
+        drop(held);
+        playing.wait_until(|player| player.picture().is_some());
+        assert_eq!(playing.player.is_changing(), !is_paused);
+        assert_near(playing.position(), 1.0, 0.03);
+    }
+}
+
+// Given: the same sound with and without a cover; both are played, paused, sought, dragged, stepped, repeated and
+// played to their end.
+// Expected: both are always at the same position and sound the same, and the cover stays the same picture.
+#[test]
+fn i__sound_plays_alike_with_cover() {
+    let doings: [fn(&Player); 11] = [
+        |_| {},
+        |player| player.step(Step::Forward, player.picture().as_ref()),
+        |player| player.step(Step::Backward, player.picture().as_ref()),
+        |player| player.seek(3.0),
+        |player| player.set_playing(false),
+        |player| player.step(Step::Forward, player.picture().as_ref()),
+        |player| player.seek(1.0),
+        |player| player.set_playing(true),
+        |player| {
+            player.drag(3.5);
+            player.set_repeats(true);
+        },
+        |player| player.set_repeats(false),
+        |player| player.seek(4.0),
+    ];
+    let play = |has_cover: bool| {
+        let cover = || Some(Picture::of_bytes(&[1, 2, 3], 3, (1, 1), false));
+        let cover = has_cover.then(|| Box::new(cover) as Cover);
+        let mut playing = Playing::with(Opened { cover, ..open(AUDIO) }, USUAL);
+        playing.wait_until(|player| player.picture().is_some() == has_cover);
+        let first = playing.player.picture();
+        let mut states = Vec::new();
+        for doing in doings {
+            doing(&playing.player);
+            playing.wait(0.6);
+            let player = &playing.player;
+            states.push((player.position(), player.is_playing(), player.has_ended(), player.is_changing()));
+            let picture = player.picture();
+            assert!(picture.iter().zip(&first).all(|(now, first)| Arc::ptr_eq(now, first)));
+            assert_eq!(picture.is_some(), has_cover);
+        }
+        assert!(!playing.player.bitrate().1.is_empty());
+        (states, playing.heard)
+    };
+    let (with, without) = (play(true), play(false));
+    assert_eq!(with.0, without.0);
+    assert!(with.0.iter().any(|(_, _, has_ended, _)| *has_ended));
+    assert!(with.1 == without.1, "they sound different");
 }
 
 // ---- seeking

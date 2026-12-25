@@ -1,5 +1,5 @@
 use crate::{
-    app::{App, PANEL, Rect, Setup, always, parse, usual},
+    app::{App, PANEL, Rect, Setup, always, bare, parse, usual},
     support::*,
 };
 use pdplay::{
@@ -72,9 +72,9 @@ fn i__every_part_has_color_of_theme() {
     folder.copy("numbered_frames_without_duration.mkv", "all/folder/endless.mkv");
     folder.write("all/broken.mp4", "");
     folder.copy("audio.flac", "all/many/20.flac");
-    // With this name the inspector is higher than its place.
+    // With this name and these covers, which are none and are not shown, the inspector is higher than its place.
     let long = format!("{}.mp3", "long".repeat(60));
-    folder.copy("described/sound_with_cover.mp3", &format!("all/{long}"));
+    folder.write(&format!("all/{long}"), sound_with_covers(&[(0, &b"none"[..]); 4]));
     (0..40).for_each(|number| folder.copy("image.png", &format!("all/many/{number}.png")));
     let inspect = |app: &mut App| {
         app.key("i");
@@ -280,7 +280,7 @@ fn i__theme_cycle_goes_through_themes() {
         [(usual(), &[dark, light][..]), (config_with(&mine), &colors), (config_with(&mine[1..]), &colors[1..])]
     {
         for (file, before) in [("audio.flac", ""), ("audio.flac", "tab"), ("missing.mp4", ""), ("missing.mp4", "tab")] {
-            let mut app = App::open_with(file, config.clone());
+            let mut app = App::open_with(file, bare(config.clone()));
             let of_window = usize::from(file == "missing.mp4");
             before.split_whitespace().for_each(|key| app.key(key));
             for color in colors.iter().chain(colors).chain(&colors[..1]) {

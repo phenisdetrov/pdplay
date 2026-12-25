@@ -1,11 +1,13 @@
 use crate::support::*;
+use image::{ImageFormat, Rgb, RgbImage};
 use pdplay_engine::{
     file::{self, Held, Stop},
+    picture::Picture,
     playback::Player,
     sound::SoundFormat,
     track::Timed,
 };
-use std::{fs, os::unix::net::UnixListener, path::Path, process::Command, sync::Arc, time::Instant};
+use std::{fs, io::Cursor, os::unix::net::UnixListener, path::Path, process::Command, sync::Arc, time::Instant};
 
 const VIDEO: &str = "video_with_sound.mp4";
 const AUDIO: &str = "audio.flac";
@@ -591,6 +593,134 @@ fn i__time_that_starts_over_plays_as_one_file() {
         heard += usize::from(playing.loudness(0.05) > 0.05);
     }
     assert!(heard >= 38, "{heard}");
+}
+
+// ---- covers
+
+/// What a sound file shows, `None` when it has no cover that can be shown.
+fn cover(path: &Path) -> Option<Picture> {
+    let opened = open_path(path).unwrap();
+    assert!(opened.pictures.is_none() && opened.sound.is_some() && !opened.is_still, "{path:?}");
+    opened.cover.and_then(|decode| decode())
+}
+
+fn color_of_cover(path: &Path) -> Option<[u8; 3]> {
+    cover(path).map(|picture| color(&picture, (0.5, 0.5)))
+}
+
+fn png(color: [u8; 3]) -> Vec<u8> {
+    let mut png = Vec::new();
+    RgbImage::from_pixel(24, 16, Rgb(color)).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+    png
+}
+
+// Given: sounds with covers in MP3, FLAC, WMA, WavPack, Ogg, M4A and Matroska; an MP3 with a cover in each of seven
+// formats of images, with one that is turned by its EXIF and with an animated one; sounds without a cover.
+// Expected: the cover is there with its size and its colors, turned as it says, of the animated one the first picture.
+// The others have none.
+#[test]
+fn i__cover_is_picture_of_sound() {
+    for name in [
+        "front_is_second.mp3",
+        "front_is_second.flac",
+        "front_is_second.wma",
+        "front_is_second.wv",
+        "one.ogg",
+        "no_marks.m4a",
+        "no_marks.mka",
+    ] {
+        let picture = cover(&media(&format!("covers/{name}"))).unwrap();
+        assert_eq!((picture.width, picture.height), (24, 16), "{name}");
+    }
+    let folder = Folder::new();
+    for name in ["png.png", "jpeg.jpg", "gif.gif", "webp.webp", "bmp.bmp", "tiff.tiff", "jpegxl.jxl"] {
+        let image = format!("formats/{name}");
+        let expected = next(&mut *open(&image).pictures.unwrap()).unwrap();
+        let picture = cover(&folder.write("a.mp3", sound_with_covers(&[(3, &read(&image))]))).unwrap();
+        assert_eq!((mark(&picture), picture.has_alpha), (mark(&expected), expected.has_alpha), "{name}");
+    }
+    let turned = cover(&folder.write("a.mp3", sound_with_covers(&[(3, &read("turned/6.jpg"))]))).unwrap();
+    assert_eq!(turned.own_size(), (64.0, 96.0));
+    assert_color(color(&turned, (0.2, 0.2)), BLUE);
+    let animated = cover(&folder.write("a.mp3", sound_with_covers(&[(3, &read("numbered_frames.gif"))]))).unwrap();
+    assert_eq!(carried(&animated), 0);
+    for path in [media(AUDIO), folder.write("a.mp3", sound_with_covers(&[]))] {
+        assert!(open_path(&path).unwrap().cover.is_none());
+    }
+}
+
+// Given: sounds with a blue cover and after it a red one, which is marked as the front cover in the formats that have
+// such marks; sounds with covers of several kinds in every order.
+// Expected: the front cover is shown wherever it is, and the first one when there is none.
+#[test]
+fn i__front_cover_is_shown() {
+    for (name, expected) in [
+        ("front_is_second.mp3", RED),
+        ("front_is_second.flac", RED),
+        ("front_is_second.wma", RED),
+        ("front_is_second.wv", RED),
+        ("no_marks.m4a", BLUE),
+        ("no_marks.mka", BLUE),
+    ] {
+        assert_eq!(color_of_cover(&media(&format!("covers/{name}"))), Some(expected), "{name}");
+    }
+    let folder = Folder::new();
+    let (red, green, blue) = (png(RED), png(GREEN), png(BLUE));
+    // 0 is another kind, 4 the back.
+    for (kinds, expected) in [
+        ([3, 4, 0], RED),
+        ([4, 3, 0], GREEN),
+        ([0, 4, 3], BLUE),
+        ([4, 3, 3], GREEN),
+        ([4, 0, 0], RED),
+        ([0, 0, 4], RED),
+    ] {
+        let covers = [(kinds[0], &red[..]), (kinds[1], &green), (kinds[2], &blue)];
+        let path = folder.write("a.mp3", sound_with_covers(&covers));
+        assert_eq!(color_of_cover(&path), Some(expected), "{kinds:?}");
+    }
+}
+
+// Given: sounds whose cover is no image, is cut off, crashes its decoder, or is a PNG of 30000x30000; one whose front
+// cover is damaged and whose other one is not.
+// Expected: nothing is shown, and the sound plays to its end.
+#[test]
+fn i__unusable_cover_is_left_out() {
+    let folder = Folder::new();
+    let (image, usable) = (read("image.png"), png(RED));
+    let (large, crashing) = (read("damaged/png_of_30000x30000.png"), read("damaged/animation_with_wrong_canvas.webp"));
+    for covers in [
+        &[(3, &b"This is not an image"[..])][..],
+        &[(3, &image[..60])],
+        &[(3, &image[..image.len() / 2])],
+        &[(3, &crashing)],
+        &[(3, &large)],
+        &[(0, &usable), (3, &image[..60])],
+    ] {
+        let path = folder.write("a.mp3", sound_with_covers(covers));
+        let mut playing = Playing::with(open_path(&path).unwrap(), USUAL);
+        playing.wait_until(|player| !player.has_pictures());
+        assert!(playing.player.picture().is_none());
+        assert!(playing.loudness(0.5) > 0.05);
+        playing.wait(1.0);
+        assert!(playing.player.has_ended() && playing.player.failure().is_none());
+    }
+}
+
+// Given: green videos with sound and a red cover, in MP4 and in Matroska.
+// Expected: the video is shown up to the end.
+#[test]
+fn i__video_is_shown_instead_of_cover() {
+    for name in ["video.mp4", "video.mkv"] {
+        let opened = open(&format!("covers/{name}"));
+        assert!(opened.cover.is_none());
+        let mut playing = Playing::with(opened, USUAL);
+        for _ in 0..12 {
+            assert_color(color(&playing.picture(), (0.5, 0.5)), GREEN);
+            playing.wait(0.1);
+        }
+        assert!(playing.player.has_ended());
+    }
 }
 
 // ---- turned pictures

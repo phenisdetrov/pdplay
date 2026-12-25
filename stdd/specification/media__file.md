@@ -5,6 +5,8 @@ What isn't it: playing what is in the file (media__playback.md), choosing it (me
 
 A file is up to two streams that are played together: pictures and sound. An image is a file of one picture, an animated image one of several. The streams decide what the player can do with a file, its format does not.
 
+A cover is an image inside a sound file. It is not a stream: it has no time.
+
 | Criteria | Test | Status |
 |----------|------|--------|
 | What a file is, its content says, whatever its name and extension are | tests/media__file.rs i__content_says_what_file_is - opens videos, sounds, images and drawings under names of something else | OK |
@@ -23,5 +25,9 @@ A file is up to two streams that are played together: pictures and sound. An ima
 | A picture of an animated image whose file gives it no duration, or a duration of 0, is shown for 0.1 seconds | tests/media__file.rs i__picture_without_duration_is_shown_for_100_ms - reads animations in 4 formats without durations | OK |
 | A file in which the time starts over in the middle, such as two recordings joined into one, is one file from its beginning to its end | tests/media__file.rs i__time_that_starts_over_plays_as_one_file - plays 13 files joined from several recordings | OK |
 | The pictures are turned and mirrored as the file says | tests/media__file.rs i__picture_is_turned_as_file_says - opens images and videos in 8 formats, each turned in all 8 ways | OK |
+| The picture of a sound file is its cover | tests/media__file.rs i__cover_is_picture_of_sound - opens sounds in 7 formats, and covers in 7 image formats | OK |
+| Of several covers the one that is marked as the front cover is shown, and when none is marked so, the first | tests/media__file.rs i__front_cover_is_shown - opens sounds with several covers in every order | OK |
+| A cover that cannot be read or is too large is left out, and the sound plays as if it had none | tests/media__file.rs i__unusable_cover_is_left_out - opens sounds with damaged covers and one of 30000x30000<br>tests/interface__picture.rs i__cover_too_large_for_card_is_left_out - opens a sound with a cover of 40000x8 | OK |
+| A file with a video shows its video, not its cover | tests/media__file.rs i__video_is_shown_instead_of_cover - plays videos with covers in 2 formats | OK |
 | An open file plays on when it is renamed, replaced or deleted | tests/media__file.rs i__open_file_does_not_need_its_name - deletes and replaces files that are open | OK |
 | A file that is left is read no more, whatever is still being looked for in it | tests/media__file.rs i__stopped_file_is_read_no_more - stops files of which most is missing | OK |

@@ -22,6 +22,7 @@ use std::{
     fmt, fs,
     path::{Path, PathBuf},
     slice,
+    time::Duration,
 };
 
 /// Every setting and binding with its default, as the player prints and writes it.
@@ -31,6 +32,7 @@ pub const DEFAULT: &str = include_str!("../assets/config.json");
 pub struct Config {
     /// Never empty, like all the lists here. The first one is the one at start.
     pub panel_mode_cycle: Vec<Mode>,
+    pub panel_active_on_startup: bool,
     /// 1 is the usual one.
     pub volume: f64,
     /// 1 is the usual one.
@@ -48,6 +50,10 @@ pub struct Config {
     pub speed_step: f64,
     /// 1 is the usual volume.
     pub volume_step: f64,
+    /// Times a second.
+    pub repeat_rate: u32,
+    pub message_timeout: Duration,
+    pub osd_timeout: Duration,
     pub goto_path: Vec<PathBuf>,
     pub theme: Vec<Theme>,
     pub resolve_by: ResolveBy,
@@ -90,13 +96,14 @@ impl Config {
         let settings = Settings::new(given.behaviour, default.behaviour)?;
         let (given_bind, default_bind) = (given.bind.unwrap_or_default(), default.bind.unwrap_or_default());
         let resolve_by = given_bind.resolve_by.clone().or_else(|| default_bind.resolve_by.clone()).unwrap_or_default();
-        let milliseconds =
-            |value: &Value| value.as_u64().filter(|value| *value <= 3_600_000).map(|value| value as f64 / 1e3);
+        let read_time = |name: &str| {
+            settings.read(name, "a whole number from 0 to 3600000", |value| {
+                value.as_u64().filter(|value| *value <= 3_600_000).map(Duration::from_millis)
+            })
+        };
         Ok(Self {
-            panel_mode_cycle: settings.choose_some(
-                "panelModeCycle",
-                &[("toggle", Mode::Toggle), ("always", Mode::Always), ("hover", Mode::Hover)],
-            )?,
+            panel_mode_cycle: settings.choose_some("panelModeCycle", &Mode::NAMES)?,
+            panel_active_on_startup: settings.read("panelActiveOnStartup", "true or false", Value::as_bool)?,
             volume: settings.read("defaultVolume", "from 0 to 250", |value| {
                 value.as_f64().filter(|volume| (0.0..=250.0).contains(volume)).map(|volume| volume / 100.0)
             })?,
@@ -106,16 +113,9 @@ impl Config {
             })?,
             second_launch: settings
                 .choose("secondLaunch", &[("replace", SecondLaunch::Replace), ("instance", SecondLaunch::Instance)])?,
-            seek_step: settings.read("seekStep", "a whole number from 0 to 3600000", milliseconds)?,
-            seek_second_step: settings.read("seekSecondStep", "a whole number from 0 to 3600000", milliseconds)?,
-            tree_content_filter: settings.choose_some(
-                "treeContentFilter",
-                &[
-                    ("all", ContentFilter::All),
-                    ("onlyVisible", ContentFilter::OnlyVisible),
-                    ("onlyCapable", ContentFilter::OnlyCapable),
-                ],
-            )?,
+            seek_step: read_time("seekStep")?.as_secs_f64(),
+            seek_second_step: read_time("seekSecondStep")?.as_secs_f64(),
+            tree_content_filter: settings.choose_some("treeContentFilter", &ContentFilter::NAMES)?,
             tree_in_open: settings.read("treeInOpen", "true or false", Value::as_bool)?,
             background: settings.read(
                 "background",
@@ -129,6 +129,11 @@ impl Config {
             volume_step: settings.read("volumeStep", "a whole number from 1 to 100", |value| {
                 value.as_u64().filter(|step| (1..=100).contains(step)).map(|step| step as f64 / 100.0)
             })?,
+            repeat_rate: settings.read("repeatRate", "a whole number from 1 to 100", |value| {
+                value.as_u64().filter(|rate| (1..=100).contains(rate)).map(|rate| rate as u32)
+            })?,
+            message_timeout: read_time("messageTimeout")?,
+            osd_timeout: read_time("osdTimeout")?,
             goto_path: read_folders("gotoPath", settings.value("gotoPath"), variable)?,
             theme: read_themes(given.theme.or(default.theme).unwrap_or_default())?,
             resolve_by: choose(
@@ -188,6 +193,10 @@ fn choose<T: Copy>(name: &str, value: &Value, choices: &[(&str, T)]) -> Result<T
 
 fn find_choice<T: Copy>(value: &Value, choices: &[(&str, T)]) -> Option<T> {
     choices.iter().find(|(choice, _)| value.as_str() == Some(choice)).map(|(_, choice)| *choice)
+}
+
+pub fn name_of<T: PartialEq>(value: &T, choices: &[(&'static str, T)]) -> &'static str {
+    choices.iter().find(|(_, choice)| choice == value).map_or("", |(name, _)| name)
 }
 
 /// `"a", "b" or "c"`.

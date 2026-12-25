@@ -65,6 +65,10 @@
         "description": "Lowers the volume by volumeStep."
       },
       {
+        "player.volumeReset": "v",
+        "description": "Sets the volume to defaultVolume."
+      },
+      {
         "player.backgroundCycle": "b",
         "description": "Switches to the next background, after the last one to the first."
       },
@@ -87,6 +91,30 @@
       {
         "player.quit": "q",
         "description": "Quits the player."
+      },
+      {
+        "pipette.left": ["h", "left"],
+        "description": "Moves the pipette one pixel to the left."
+      },
+      {
+        "pipette.down": ["j", "down"],
+        "description": "Moves the pipette one pixel down."
+      },
+      {
+        "pipette.up": ["k", "up"],
+        "description": "Moves the pipette one pixel up."
+      },
+      {
+        "pipette.right": ["l", "right"],
+        "description": "Moves the pipette one pixel to the right."
+      },
+      {
+        "pipette.copy": "enter",
+        "description": "Copies the color and closes the pipette."
+      },
+      {
+        "pipette.playToggle": "space",
+        "description": "Plays or pauses."
       },
       {
         "pipette.pipetteHide": ["c", "escape"],
@@ -300,6 +328,10 @@
       "description": "The modes of the panel. The first one is used at start, all.panelModeCycle switches to the next one. \"toggle\": only player.panelToggle shows and hides it. \"always\": it stays visible. \"hover\": it appears when the cursor is held over its place. Values: a list of \"toggle\", \"always\" and \"hover\"."
     },
     {
+      "panelActiveOnStartup": true,
+      "description": "Whether the panel is shown at start when the first of panelModeCycle is \"toggle\". In the other modes it means nothing. Values: true, false."
+    },
+    {
       "defaultVolume": 100,
       "description": "The volume at start, in percent. Values: from 0 to 250."
     },
@@ -342,6 +374,18 @@
     {
       "volumeStep": 2,
       "description": "The step of player.volumeIncrease and player.volumeDecrease, in percent. Values: whole numbers from 1 to 100."
+    },
+    {
+      "repeatRate": 20,
+      "description": "How many times a second a held key does its action. The pause before the first repeat and typing are those of the system. Values: whole numbers from 1 to 100."
+    },
+    {
+      "messageTimeout": 1000,
+      "description": "How long the panel shows the pressed key and its action, in milliseconds. At 0 it does not. Values: whole numbers from 0 to 3600000."
+    },
+    {
+      "osdTimeout": 1000,
+      "description": "How long the box over the picture tells what a key has done, in milliseconds. At 0 there is no box. Values: whole numbers from 0 to 3600000."
     },
     {
       "gotoPath": ["$HOME"],

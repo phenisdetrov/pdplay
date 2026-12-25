@@ -1,6 +1,7 @@
 use crate::{app::*, support::*};
 use gpui::MouseButton::Middle;
 use image::{Rgb, RgbImage};
+use pdplay::{actions::Place, panel::Mode};
 
 /// The edges of the picture above the panel: left, top, right and bottom.
 #[track_caller]
@@ -26,7 +27,7 @@ fn drag(app: &mut App, from: (f32, f32), through: &[(f32, f32)]) {
 
 /// A window in which nothing but the picture is, on black.
 fn alone(launch: pdplay::launch::Launch) -> App {
-    Setup::new(launch).config(behaviour(r#"{ "background": ["000000"] }"#)).start()
+    Setup::new(launch).config(bare(behaviour(r#"{ "background": ["000000"] }"#))).start()
 }
 
 fn save(folder: &Folder, width: u32, height: u32, color: impl Fn(u32, u32) -> [u8; 3]) -> pdplay::launch::Launch {
@@ -218,6 +219,62 @@ fn i__middle_click_fits_picture_again() {
     assert_eq!(shot.extent(shot.whole(), BACKGROUND), Some([0.0, 300.0, 400.0, 600.0]));
 }
 
+// Given: a video, an image and a drawing, zoomed out and moved, zoomed in, and only moved; windows of several sizes,
+// also one after the other, and the panel that takes a space of its own and gives it back.
+// Expected: the picture keeps its size, and what was in the middle of its place is in the middle again. Back in the
+// first window everything is as it was.
+#[test]
+fn i__middle_stays_when_place_changes() {
+    let middle = |app: &mut App| {
+        let (size, mode) = (app.shot().size, app.panel_mode());
+        let panel = if mode == Mode::Always { app.player(panel_of) } else { 0.0 };
+        (size.0 / 2.0, (size.1 - panel) / 2.0)
+    };
+    for name in ["video_with_sound.mp4", "image.png", "formats/svg.svg"] {
+        let mut app = App::open(name);
+        app.key("space");
+        app.move_to((640.0, 300.0));
+        app.turn_wheel(-14.0);
+        drag(&mut app, (640.0, 300.0), &[(700.0, 280.0)]);
+        app.wait(0.05);
+        let (first, before) = (edges(&mut app), middle(&mut app));
+        for (width, height) in [(1000.0, 600.0), (700.0, 500.0), (1600.0, 1000.0), (WIDTH, HEIGHT)] {
+            app.resize(width, height);
+            app.wait(0.05);
+            let now = middle(&mut app);
+            let way = [now.0 - before.0, now.1 - before.1];
+            assert_eq!(edges(&mut app), [0, 1, 2, 3].map(|edge| first[edge] + way[edge % 2]), "{name} {width}");
+        }
+        app.key("p");
+        assert_ne!(app.panel_mode(), Mode::Always);
+        app.wait(0.05);
+        let way = middle(&mut app).1 - before.1;
+        assert!(way > 15.0);
+        assert_eq!(edges(&mut app), [first[0], first[1] + way, first[2], first[3] + way], "{name}");
+    }
+
+    // Each of its pixels has its own color.
+    let folder = Folder::new();
+    let launch = save(&folder, 160, 90, |x, y| [x as u8, y as u8 * 2, 200]);
+    for (steps, to) in [(14.0, (500.0, 330.0)), (0.0, (700.0, 320.0))] {
+        let mut app = alone(launch.clone());
+        app.move_to((640.0, 300.0));
+        app.turn_wheel(steps);
+        drag(&mut app, (640.0, 300.0), &[to]);
+        let around = |app: &mut App| {
+            let ((x, y), shot) = (middle(app), app.shot());
+            [(0.0, 0.0), (-60.0, 0.0), (60.0, 0.0), (0.0, -60.0), (0.0, 60.0)]
+                .map(|(right, down)| shot.at((x + right, y + down)))
+        };
+        let before = around(&mut app);
+        assert!(!before.contains(&BACKGROUND));
+        for (width, height) in [(900.0, 400.0), (400.0, 900.0), (1500.0, 800.0)] {
+            app.resize(width, height);
+            assert_eq!(around(&mut app), before, "{steps} in {width}x{height}");
+        }
+    }
+}
+
 // Given: a zoomed and moved video, after which the same and another file is opened.
 // Expected: they fill their places.
 #[test]
@@ -327,7 +384,7 @@ fn i__transparent_parts_show_background() {
         "svg.svg",
         "svgz.svgz",
     ] {
-        let config = behaviour(r#"{ "background": ["FF8000", "204060"] }"#);
+        let config = bare(behaviour(r#"{ "background": ["FF8000", "204060"] }"#));
         let mut app = App::open_with(&format!("formats/{name}"), config);
         for background in [backgrounds[0], backgrounds[1], backgrounds[0]] {
             app.wait(0.05);
@@ -358,7 +415,7 @@ fn i__transparent_parts_show_background() {
 fn i__checkerboard_moves_with_picture() {
     for name in ["png.png", "svg.svg"] {
         for steps in [0.0, -3.0, 5.0, 15.0] {
-            let config = behaviour(r#"{ "background": ["chessDark"] }"#);
+            let config = bare(behaviour(r#"{ "background": ["chessDark"] }"#));
             let mut app = App::open_with(&format!("formats/{name}"), config);
             // Its corner is here and stays here while it is zoomed.
             app.move_to((100.0, 0.0));
@@ -383,4 +440,74 @@ fn i__checkerboard_moves_with_picture() {
             assert!(seen > 500, "{seen}");
         }
     }
+}
+
+/// Opens an MP3 with this cover and waits until it is decoded.
+fn open_cover(folder: &Folder, image: &str, config: pdplay::config::Config) -> App {
+    let image = std::fs::read(media(image)).unwrap();
+    folder.write("a.mp3", sound_with_covers(&[(3, &image)]));
+    let mut app = Setup::new(launch_in(&folder.path(""), "a.mp3")).config(config).start();
+    app.wait_until(|app| app.player(|player| player.picture().is_some()));
+    app
+}
+
+// Given: a sound with a cover that has transparent parts, and the same image as a file, each in a window without its
+// panel; both are zoomed, moved, get other backgrounds and other sizes of the window, and are fitted again; the sound
+// with the panel in a space of its own.
+// Expected: both windows always look the same. The cover fills the place above the panel.
+#[test]
+fn i__cover_is_shown_like_image() {
+    let folder = Folder::new();
+    for image in ["formats/png.png", "formats/jpeg.jpg"] {
+        let mut apps = [open_cover(&folder, image, hover()), App::open_with(image, hover())];
+        let mut last: Option<Shot> = None;
+        let doings: [fn(&mut App); 6] = [
+            |_| {},
+            |app| {
+                app.move_to((500.0, 300.0));
+                app.turn_wheel(-6.0);
+            },
+            |app| drag(app, (500.0, 300.0), &[(560.0, 270.0)]),
+            |app| app.key("b"),
+            |app| app.resize(900.0, 700.0),
+            |app| drag(app, (450.0, 300.0), &[]),
+        ];
+        for (number, doing) in doings.into_iter().enumerate() {
+            let [cover, own] = apps.each_mut().map(|app| {
+                doing(app);
+                app.wait(0.05);
+                app.shot()
+            });
+            assert!(cover.is_same(&own, own.whole()), "{image} after {number}");
+            // An opaque one hides the background.
+            let changes = number != 3 || image.ends_with("png");
+            let is_changed = last.is_none_or(|last| last.size != own.size || !last.is_same(&own, own.whole()));
+            assert_eq!(is_changed, changes, "{image}: {number}");
+            last = Some(own);
+        }
+    }
+    let mut app = open_cover(&folder, "formats/png.png", always());
+    let [left, top, right, bottom] = edges(&mut app);
+    assert_near((right - left).into(), f64::from(PANEL) * 1.5, 1.0);
+    assert_eq!([top, bottom], [0.0, PANEL]);
+}
+
+// Given: a sound whose cover is larger than any graphics card takes, with the pipette on.
+// Expected: no error screen; the sound plays, there is no picture and no pipette.
+#[test]
+fn i__cover_too_large_for_card_is_left_out() {
+    let folder = Folder::new();
+    let image = std::fs::read(media("image_too_large.png")).unwrap();
+    folder.write("a.mp3", sound_with_covers(&[(3, &image)]));
+    let mut app = App::open("image.png");
+    app.move_to((640.0, 300.0));
+    app.key("c");
+    app.drop_files((640.0, 300.0), &[folder.path("a.mp3")]);
+    app.wait_until(|app| app.has_file() && app.player(|player| !player.has_pictures()));
+    app.wait(0.02);
+    assert!(app.is_playing() && app.loudness(0.3) > 0.05);
+    assert!(!app.shot().has_drawing((0.0..WIDTH, 0.0..PANEL), BACKGROUND));
+    assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
+    app.wait(1.5);
+    assert!(app.has_file() && app.player(|player| player.has_ended()));
 }

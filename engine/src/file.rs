@@ -10,9 +10,10 @@ use crate::{
     still::Still,
     track::Track,
 };
+use rustix::fs::{MemfdFlags, memfd_create};
 use std::{
     fs::{self, File},
-    io::Read,
+    io::{Read, Write},
     os::fd::AsRawFd,
     path::{Path, PathBuf},
     sync::{
@@ -29,12 +30,16 @@ pub struct Opened {
     pub is_still: bool,
     pub pictures: Option<Box<dyn Track<Picture>>>,
     pub sound: Option<Box<dyn Track<Sound>>>,
+    pub cover: Option<Cover>,
 }
+
+/// Decodes the picture of a sound file, which may take long. `None` when that is not possible.
+pub type Cover = Box<dyn FnOnce() -> Option<Picture> + Send>;
 
 impl Opened {
     pub fn image(picture: Picture) -> Self {
         let pictures = Some(Box::new(Still::new(picture)) as Box<_>);
-        Self { duration: None, sound_format: None, is_still: true, pictures, sound: None }
+        Self { duration: None, sound_format: None, is_still: true, pictures, sound: None, cover: None }
     }
 }
 
@@ -66,9 +71,20 @@ impl Held {
             // Opening a pipe waits for the other end of it, and nothing can end that.
             return Err(Error::new("fs::Metadata::is_file", "It is not a regular file"));
         }
-        let file = File::open(path).map_err(Error::of("File::open"))?;
+        File::open(path).map(Self::of_file).map_err(Error::of("File::open"))
+    }
+
+    /// What lies inside another file, as a file of its own that is only in memory.
+    pub fn of_data(data: &[u8]) -> Result<Self, Error> {
+        let file = memfd_create("pdplay", MemfdFlags::CLOEXEC).map_err(Error::of("memfd_create"))?;
+        let mut file = File::from(file);
+        file.write_all(data).map_err(Error::of("File::write_all"))?;
+        Ok(Self::of_file(file))
+    }
+
+    fn of_file(file: File) -> Self {
         let path = format!("/proc/self/fd/{}", file.as_raw_fd()).into();
-        Ok(Self { _file: file, path })
+        Self { _file: file, path }
     }
 
     /// Leads to the file itself, not to its name.

@@ -10,11 +10,13 @@ pub use exif::of_file as exif;
 
 use crate::{
     description::{Description, StreamDescription, StreamKind, Tag},
-    error::Error,
+    error::{Error, catch},
     ffmpeg,
     file::{Held, Opened, start_of},
+    picture::Picture,
     profile,
     stream::{Lead, Streamed},
+    track::Advance,
     turn::Turn,
 };
 use ::image::{ImageDecoder, ImageFormat, ImageReader, Limits};
@@ -94,6 +96,24 @@ pub fn open(held: &Arc<Held>, format: Format) -> Result<Opened, Error> {
         is_still,
         pictures: Some(Box::new(Streamed::new(frames, Lead::default()))),
         sound: None,
+        cover: None,
+    })
+}
+
+/// The picture of an image that lies inside another file, of an animated one the first.
+pub fn decode_cover(data: &[u8]) -> Result<Picture, Error> {
+    catch("image::decode_cover", || {
+        let nothing = || Error::new("image::decode_cover", "There is no picture");
+        let held = Arc::new(Held::of_data(data)?);
+        let format = recognize(held.path()).ok_or_else(nothing)?;
+        let mut pictures = open(&held, format)?.pictures.ok_or_else(nothing)?;
+        loop {
+            match pictures.advance(&mut Vec::new())? {
+                Advance::Item(picture) => return Ok(picture),
+                Advance::First(_) | Advance::Nothing(_) => {}
+                Advance::End => return Err(nothing()),
+            }
+        }
     })
 }
 

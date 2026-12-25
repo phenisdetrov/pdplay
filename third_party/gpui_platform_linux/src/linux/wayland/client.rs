@@ -2048,6 +2048,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
             wl_keyboard::Event::RepeatInfo { rate, delay } => {
                 state.repeat.characters_per_second = rate as u32;
                 state.repeat.delay = Duration::from_millis(delay as u64);
+                tell_raw_key(RawKey::Delay((rate > 0).then_some(state.repeat.delay)));
             }
             wl_keyboard::Event::Keymap {
                 format: WEnum::Value(format),

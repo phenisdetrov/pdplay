@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// A config with these settings.
@@ -95,6 +96,7 @@ fn i__missing_given_config_stops_start() {
 fn i__left_out_setting_has_its_default() {
     let default = Config {
         panel_mode_cycle: vec![Mode::Toggle, Mode::Always, Mode::Hover],
+        panel_active_on_startup: true,
         volume: 1.0,
         speed: 1.0,
         second_launch: SecondLaunch::Replace,
@@ -106,6 +108,9 @@ fn i__left_out_setting_has_its_default() {
         bitrate_unit: BitrateUnit::Bit,
         speed_step: 0.25,
         volume_step: 0.02,
+        repeat_rate: 20,
+        message_timeout: Duration::from_secs(1),
+        osd_timeout: Duration::from_secs(1),
         goto_path: vec![media("").components().collect()],
         theme: vec![
             Theme {
@@ -127,6 +132,7 @@ fn i__left_out_setting_has_its_default() {
 
     let list = [
         r#"{ "panelModeCycle": ["always"] }"#,
+        r#"{ "panelActiveOnStartup": false }"#,
         r#"{ "defaultVolume": 40 }"#,
         r#"{ "defaultSpeed": 150 }"#,
         r#"{ "secondLaunch": "instance" }"#,
@@ -138,6 +144,9 @@ fn i__left_out_setting_has_its_default() {
         r#"{ "bitrateUnit": "byte" }"#,
         r#"{ "speedStep": 50 }"#,
         r#"{ "volumeStep": 10 }"#,
+        r#"{ "repeatRate": 100 }"#,
+        r#"{ "messageTimeout": 0 }"#,
+        r#"{ "osdTimeout": 2500 }"#,
         r#"{ "gotoPath": ["/"] }"#,
     ];
     let without = |left_out: usize| {
@@ -146,6 +155,7 @@ fn i__left_out_setting_has_its_default() {
     };
     let all = || Config {
         panel_mode_cycle: vec![Mode::Always],
+        panel_active_on_startup: false,
         volume: 0.4,
         speed: 1.5,
         second_launch: SecondLaunch::Instance,
@@ -157,12 +167,16 @@ fn i__left_out_setting_has_its_default() {
         bitrate_unit: BitrateUnit::Byte,
         speed_step: 0.5,
         volume_step: 0.1,
+        repeat_rate: 100,
+        message_timeout: Duration::ZERO,
+        osd_timeout: Duration::from_millis(2500),
         goto_path: vec!["/".into()],
         ..default.clone()
     };
     assert_eq!(without(list.len()), all());
     let expected = [
         Config { panel_mode_cycle: default.panel_mode_cycle.clone(), ..all() },
+        Config { panel_active_on_startup: default.panel_active_on_startup, ..all() },
         Config { volume: default.volume, ..all() },
         Config { speed: default.speed, ..all() },
         Config { second_launch: default.second_launch, ..all() },
@@ -174,6 +188,9 @@ fn i__left_out_setting_has_its_default() {
         Config { bitrate_unit: default.bitrate_unit, ..all() },
         Config { speed_step: default.speed_step, ..all() },
         Config { volume_step: default.volume_step, ..all() },
+        Config { repeat_rate: default.repeat_rate, ..all() },
+        Config { message_timeout: default.message_timeout, ..all() },
+        Config { osd_timeout: default.osd_timeout, ..all() },
         Config { goto_path: default.goto_path.clone(), ..all() },
     ];
     assert_eq!(expected.len(), list.len());
@@ -241,6 +258,14 @@ fn i__settings_take_only_their_values() {
     check("treeContentFilter", |config| config.tree_content_filter, &filters, &wrong);
     let bools = [("true", true), ("false", false)];
     check("treeInOpen", |config| config.tree_in_open, &bools, &["0", "1", r#""true""#]);
+    check("panelActiveOnStartup", |config| config.panel_active_on_startup, &bools, &["0", "1", r#""true""#]);
+    let rates = [("1", 1), ("20", 20), ("100", 100)];
+    check("repeatRate", |config| config.repeat_rate, &rates, &["0", "101", "-1", "2.5", r#""20""#]);
+    let times = [("0", 0), ("1", 1), ("1000", 1000), ("3600000", 3_600_000)];
+    let times = times.map(|(value, time)| (value, Duration::from_millis(time)));
+    let wrong = ["-1", "3600001", "0.5", r#""1000""#];
+    check("messageTimeout", |config| config.message_timeout, &times, &wrong);
+    check("osdTimeout", |config| config.osd_timeout, &times, &wrong);
     let backgrounds = [
         (r#"["chessDark", "chessLight", "000000", "FFFFFF"]"#, usual().background),
         (r#"["FF8000"]"#, vec![Color(0xff8000)]),
@@ -353,7 +378,7 @@ fn i__player_starts_with_settings_of_config() {
     };
     let near = |value: f64, expected: f64| assert_near(value, expected, 1e-6);
     let (told, step, second_step) = start("");
-    assert_eq!(told, (100.0, 1.0, false));
+    assert_eq!(told, (100.0, 1.0, true));
     near(step, 3.0);
     near(second_step, 10.0);
     let (told, step, second_step) = start(
@@ -363,7 +388,7 @@ fn i__player_starts_with_settings_of_config() {
     assert_eq!(told, (250.0, 3.0, true));
     near(step, 0.001);
     near(second_step, 60.0);
-    assert_eq!(start(r#"{ "defaultVolume": 0 }"#).0, (0.0, 1.0, false));
+    assert_eq!(start(r#"{ "defaultVolume": 0 }, { "panelActiveOnStartup": false }"#).0, (0.0, 1.0, false));
 }
 
 // Given: the same config without descriptions and with different ones, in all three parts.
@@ -497,8 +522,10 @@ fn i__default_config_describes_every_setting() {
         player.seekBackward h left, player.seekForwardSecond shift+l shift+right, \
         player.seekBackwardSecond shift+h shift+left, player.speedIncrease shift+k shift+up, \
         player.speedDecrease shift+j shift+down, player.volumeIncrease k up, player.volumeDecrease j down, \
-        player.backgroundCycle b, player.pipetteShow c, player.inspectorShow i, \
-        player.bitrateGraphToggle g, player.panelToggle o, player.quit q, pipette.pipetteHide c escape, inspector.inspectorHide i escape, \
+        player.volumeReset v, player.backgroundCycle b, player.pipetteShow c, player.inspectorShow i, \
+        player.bitrateGraphToggle g, player.panelToggle o, player.quit q, \
+        pipette.left h left, pipette.down j down, pipette.up k up, pipette.right l right, pipette.copy enter, pipette.playToggle space, \
+        pipette.pipetteHide c escape, inspector.inspectorHide i escape, \
         tree.treeHide tab escape, tree.previous k up, tree.next j down, tree.in l right, tree.out h left, \
         tree.open space enter, tree.filterShow f, tree.filterReset x, tree.contentFilterCycle s, tree.goTo g, tree.trash d, tree.rename r, \
         filter.filterHide enter escape, rename.apply enter, rename.cancel escape, question.yes y enter, \
@@ -530,6 +557,7 @@ fn i__default_config_describes_every_setting() {
 
     let expected = [
         ("panelModeCycle", json!(["toggle", "always", "hover"]), &["a list", "hover", "always", "toggle"][..]),
+        ("panelActiveOnStartup", json!(true), &["true", "false"]),
         ("defaultVolume", json!(100), &["0", "250"]),
         ("defaultSpeed", json!(100), &["25", "300"]),
         ("secondLaunch", json!("replace"), &["replace", "instance"]),
@@ -549,6 +577,9 @@ fn i__default_config_describes_every_setting() {
         ("bitrateUnit", json!("bit"), &["bit", "byte"]),
         ("speedStep", json!(25), &["25, 50, 75, 100"]),
         ("volumeStep", json!(2), &["from 1 to 100"]),
+        ("repeatRate", json!(20), &["from 1 to 100"]),
+        ("messageTimeout", json!(1000), &["milliseconds", "from 0 to 3600000"]),
+        ("osdTimeout", json!(1000), &["milliseconds", "from 0 to 3600000"]),
         ("gotoPath", json!(["$HOME"]), &["a list", "full paths", "$NAME"]),
     ];
     let items = config["behaviour"].as_array().unwrap();

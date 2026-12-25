@@ -3,7 +3,7 @@
 use super::{
     card::{Card, GiveCard},
     decoder::Decoder,
-    describe::format_name,
+    describe::{self, format_name},
     ffi,
     input::{Input, Part},
     is_ok,
@@ -13,7 +13,8 @@ use super::{
 };
 use crate::{
     error::Error,
-    file::{Held, Opened, Stop},
+    file::{Cover, Held, Opened, Stop},
+    image,
     parts::Parts,
     picture::Picture,
     sound::Sound,
@@ -42,6 +43,7 @@ pub fn open(held: &Arc<Held>, card: GiveCard, stop: &Stop) -> Result<Opened, Err
     if whole.info.is_heif_image != 0 {
         return Ok(Opened::image(heif_image(&whole)?));
     }
+    let cover = if whole.info.has_pictures == 0 { describe::cover(&whole) } else { None };
     // To ffmpeg a file whose time starts over in the middle is only its first part.
     let (first, parts, duration) = match find_parts(held.path(), &whole, &open) {
         Some((first, parts, duration)) => (first, parts, Some(duration)),
@@ -77,7 +79,8 @@ pub fn open(held: &Arc<Held>, card: GiveCard, stop: &Stop) -> Result<Opened, Err
         let open = move |part: &Part| Ok(Box::new(new_sound(open(part)?)?) as Box<dyn Track<Sound>>);
         Box::new(Parts::new(parts, first_sound, open)) as Box<dyn Track<Sound>>
     });
-    Ok(Opened { duration, sound_format, is_still, pictures, sound })
+    let cover = cover.map(|data| Box::new(move || image::decode_cover(&data).ok()) as Cover);
+    Ok(Opened { duration, sound_format, is_still, pictures, sound, cover })
 }
 
 /// The first part, all of them and how long they are together, `None` when there is only one.

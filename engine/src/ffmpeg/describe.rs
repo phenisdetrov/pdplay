@@ -56,6 +56,19 @@ fn tags(input: &Input, index: c_int) -> Vec<Tag> {
     .collect()
 }
 
+/// The image that stands for the file: the one that is marked as its front cover, otherwise the first one.
+pub fn cover(input: &Input) -> Option<Vec<u8>> {
+    let covers: Vec<_> = input.streams().filter(|(_, stream)| !stream.cover.is_null()).collect();
+    let is_front = |(name, value): &Tag| {
+        // The second is how the tags of APE say it.
+        name == "comment" && value == "Cover (front)" || name.eq_ignore_ascii_case("Cover Art (Front)")
+    };
+    let front = covers.iter().find(|(index, _)| tags(input, *index).iter().any(is_front));
+    let (_, stream) = front.or(covers.first())?;
+    // SAFETY: it lives as long as the input.
+    Some(unsafe { std::slice::from_raw_parts(stream.cover, stream.cover_size as usize) }.to_vec())
+}
+
 fn name_format(file: &mut Description, input: &Input, path: &Path) {
     let brand = file.tags.iter().find(|(name, _)| name == "major_brand").map_or("", |(_, brand)| brand.trim_end());
     let short = format_name(input, false);

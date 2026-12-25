@@ -27,6 +27,7 @@ use reader::Reel;
 use resample::Resampler;
 use std::{
     any::Any,
+    mem,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
@@ -68,6 +69,23 @@ struct Shared {
     time: Time,
 }
 
+/// The picture of a sound file. It has no time, so nothing that plays depends on it.
+enum Cover {
+    None,
+    /// It is being decoded.
+    Coming,
+    There(Arc<Picture>),
+}
+
+impl Cover {
+    fn picture(&self) -> Option<&Arc<Picture>> {
+        match self {
+            Self::There(picture) => Some(picture),
+            Self::None | Self::Coming => None,
+        }
+    }
+}
+
 const PICTURES: usize = 0;
 const SOUND: usize = 1;
 
@@ -98,6 +116,7 @@ struct State {
     is_still: bool,
     /// How many of them are played.
     streams: usize,
+    cover: Cover,
     bitrate: Bitrate,
     /// Which reader tells how much the file takes. Each of them reads all of it.
     counts: usize,
@@ -277,7 +296,7 @@ impl Player {
         time: Time,
         stop: &Stop,
     ) -> Result<Self, Error> {
-        let Opened { duration, sound_format, is_still, pictures, sound } = opened;
+        let Opened { duration, sound_format, is_still, pictures, sound, cover } = opened;
         let (has_pictures, has_sound) = (pictures.is_some(), sound.is_some());
         let format = sound_format.unwrap_or(SoundFormat { rate: 48000, channels: 1 });
         let shared = Arc::new(Shared {
@@ -297,6 +316,7 @@ impl Player {
                 is_unheard: false,
                 is_still,
                 streams: usize::from(has_pictures) + usize::from(has_sound),
+                cover: if cover.is_some() { Cover::Coming } else { Cover::None },
                 bitrate: Bitrate::default(),
                 counts: if has_pictures { PICTURES } else { SOUND },
             }),
@@ -309,6 +329,15 @@ impl Player {
         reader::start(&shared, PICTURES, pictures, |state| &mut state.film, |advance| advance)?;
         let sound = sound.unwrap_or(Box::new(Missing));
         reader::start(&shared, SOUND, sound, |state| &mut state.line, in_format(format))?;
+        if let Some(decode) = cover {
+            let shared = shared.clone();
+            let decode = move || {
+                let picture = decode();
+                shared.lock().cover = picture.map_or(Cover::None, |picture| Cover::There(Arc::new(picture)));
+            };
+            let thread = thread::Builder::new().name("pdplay-cover".to_owned()).spawn(decode);
+            thread.map_err(Error::of("thread::Builder::spawn"))?;
+        }
         if has_sound {
             let keeper = thread::Builder::new().name("pdplay-output".to_owned());
             let keeper = keeper.spawn(move || keep_sound_card(&shared, &*output, format));
@@ -324,8 +353,9 @@ impl Player {
         self.duration
     }
 
+    /// Whether it has something to show, which may be a cover.
     pub fn has_pictures(&self) -> bool {
-        self.has_pictures
+        self.has_pictures || !matches!(self.shared.lock().cover, Cover::None)
     }
 
     pub fn has_sound(&self) -> bool {
@@ -349,7 +379,7 @@ impl Player {
 
     /// The picture for this moment. Stays the same `Arc` until it changes.
     pub fn picture(&self) -> Option<Arc<Picture>> {
-        self.look(|state, _| state.film.screen().cloned())
+        self.look(|state, _| state.film.screen().or(state.cover.picture()).cloned())
     }
 
     /// Seconds from the beginning of the file.
@@ -376,7 +406,15 @@ impl Player {
 
     /// Whether the picture or the position will change without any call.
     pub fn is_changing(&self) -> bool {
-        self.look(|state, _| state.is_playing && !state.is_held || state.film.is_waiting() || state.film.has_step())
+        self.look(|state, _| {
+            let is_coming = state.film.is_waiting() || state.film.has_step() || matches!(state.cover, Cover::Coming);
+            state.is_playing && !state.is_held || is_coming
+        })
+    }
+
+    /// Whether a step waits for its picture.
+    pub fn is_stepping(&self) -> bool {
+        self.look(|state, _| state.film.has_step())
     }
 
     /// Whether enough is decoded to go on without a break.
@@ -439,10 +477,15 @@ impl Player {
         self.change(|state, _| state.is_held = is_held);
     }
 
+    /// Whether the file has pictures to step through that way.
+    pub fn can_step(&self, step: Step) -> bool {
+        self.has_pictures && !self.is_still && (self.duration.is_some() || step == Step::Forward)
+    }
+
     /// Pauses and shows the picture before or after the one that is `seen`: others may have become due since. Without
     /// a picture there it only pauses. A step is left out while the one before it waits for its picture.
     pub fn step(&self, step: Step, seen: Option<&Arc<Picture>>) {
-        let is_possible = self.has_pictures && !self.is_still && (self.duration.is_some() || step == Step::Forward);
+        let is_possible = self.can_step(step);
         self.change(|state, now| {
             if !is_possible || state.film.has_step() || state.has_ended && step == Step::Forward {
                 return;
@@ -451,6 +494,12 @@ impl Player {
             state.clock.set_running(now, false);
             state.film.step(step, seen);
         });
+    }
+
+    /// Plays on without the cover, if what is shown is one.
+    pub fn leave_out_cover(&self) -> bool {
+        let cover = mem::replace(&mut self.shared.lock().cover, Cover::None);
+        cover.picture().is_some()
     }
 
     pub fn set_repeats(&self, repeats: bool) {

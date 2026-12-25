@@ -41,7 +41,8 @@ const REST: Style = Style::mono(14.0);
 const BASELINE: f32 = 37.0;
 /// In a narrower window the sliders have no numbers.
 const NUMBERS_FROM: f32 = 488.0;
-const TIME_X: f32 = 4.0 * BUTTON + 16.0;
+/// From the buttons to the time.
+const TIME_X: f32 = 16.0;
 /// The least space between the time and the next control.
 const TIME_GAP: f32 = 24.0;
 /// The box with the time at the cursor.
@@ -65,6 +66,14 @@ pub enum Mode {
     Toggle,
 }
 
+impl Mode {
+    /// As the config calls them.
+    pub const NAMES: [(&str, Self); 3] = [("toggle", Self::Toggle), ("always", Self::Always), ("hover", Self::Hover)];
+}
+
+/// A pressed key and what it asks for, as the config calls them.
+pub type Message = (String, &'static str);
+
 /// Without the parts of a second. Times are sums, and what those miss by must not cost a second.
 pub fn whole_seconds(seconds: f64) -> u64 {
     (seconds * 1e6).round() as u64 / 1_000_000
@@ -79,6 +88,12 @@ fn time_text(seconds: f64, longest: f64) -> String {
     let length = whole(longest).trim_start_matches(['0', ':']).len().max("0:00".len());
     let text = whole(seconds);
     text[text.len() - length..].to_owned()
+}
+
+/// The same to a thousandth of a second.
+pub fn exact_time(seconds: f64, duration: Option<f64>) -> String {
+    let thousandths = (seconds * 1e6).round() as u64 / 1000 % 1000;
+    format!("{}.{thousandths:03}", time_text(seconds, duration.unwrap_or(seconds)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +150,11 @@ impl Layout {
         if self.speed.is_some() { all } else { &all[1..3] }
     }
 
+    /// Where the last button ends.
+    fn buttons_end(&self) -> f32 {
+        self.buttons().len() as f32 * BUTTON
+    }
+
     /// The upper edge of the panel. Without a timeline everything else stays where it is.
     fn top(&self) -> f32 {
         if self.speed.is_some() { 0.0 } else { TIMELINE }
@@ -181,6 +201,8 @@ pub struct Shown {
     timeline: Option<(f32, f64)>,
     /// The position and the duration.
     time: (String, Option<String>),
+    /// Takes the place of the time.
+    message: Option<Message>,
     /// Where the cursor is on the timeline and the time there.
     at_cursor: Option<(f32, String)>,
     /// The button under the cursor.
@@ -213,8 +235,10 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn new(mode: Mode) -> Self {
-        Self { mode, width: 0.0, top: 0.0, is_raised: false, turning: None, cursor: None, pressed: None, set: None }
+    /// `is_active` tells whether it is there from the start in the `toggle` mode.
+    pub fn new(mode: Mode, is_active: bool) -> Self {
+        let is_raised = mode == Mode::Toggle && is_active;
+        Self { mode, width: 0.0, top: 0.0, is_raised, turning: None, cursor: None, pressed: None, set: None }
     }
 
     // ---- its place
@@ -245,8 +269,12 @@ impl Panel {
 
     pub fn set_mode(&mut self, mode: Mode) {
         if mode != self.mode {
-            self.mode = mode;
-            (self.turning, self.is_raised) = (None, mode == Mode::Hover && self.is_wanted());
+            let is_raised = match mode {
+                Mode::Toggle => self.is_visible(),
+                Mode::Hover => self.is_wanted(),
+                Mode::Always => false,
+            };
+            (self.mode, self.turning, self.is_raised) = (mode, None, is_raised);
         }
     }
 
@@ -358,7 +386,13 @@ impl Panel {
     // ---- how it looks
 
     /// `None` while it is hidden.
-    pub fn shown(&self, player: &Player, neighbours: [bool; 2], window: &Window) -> Option<Shown> {
+    pub fn shown(
+        &self,
+        player: &Player,
+        neighbours: [bool; 2],
+        message: Option<&Message>,
+        window: &Window,
+    ) -> Option<Shown> {
         let layout = Layout::new(self.width, player);
         let (settings, position, duration) = (player.settings(), player.position(), player.duration());
         let duration = duration.filter(|_| layout.can_seek);
@@ -380,6 +414,7 @@ impl Panel {
             timeline: duration
                 .map(|duration| (window.pixel_snap(px(self.width * (position / duration) as f32)).into(), duration)),
             time: (time_text(position, longest), duration.map(|duration| time_text(duration, longest))),
+            message: message.cloned(),
             at_cursor: at_cursor
                 .map(|(duration, (x, _))| (x, time_text(layout.share(Control::Timeline, x) * duration, duration))),
             hovered,
@@ -428,13 +463,17 @@ impl Shown {
             sheet.icon(icon, (x + (BUTTON - ICON) / 2.0, ICON_Y, ICON, ICON), color, window, cx);
             line_at(x + BUTTON, window);
         }
+        let next = layout.volume.or(layout.speed).map_or(width, |slider| slider.icon);
+        let has_message = self.paint_message(next, sheet, colors, window, cx);
         let Some(speed) = layout.speed else { return };
         // Right after the buttons there is a line already.
-        let buttons = layout.buttons().len() as f32 * BUTTON + 8.0;
+        let buttons = layout.buttons_end() + 8.0;
         for slider in [layout.volume, layout.speed].into_iter().flatten().filter(|slider| slider.line > buttons) {
             line_at(slider.line, window);
         }
-        self.paint_time(layout.volume.unwrap_or(speed).icon, sheet, colors, window, cx);
+        if !has_message {
+            self.paint_time(next, sheet, colors, window, cx);
+        }
 
         let share =
             |value: f64, range: RangeInclusive<f64>| ((value - range.start()) / (range.end() - range.start())) as f32;
@@ -489,15 +528,30 @@ impl Shown {
         }
     }
 
+    /// The pressed key, if there is one and it fits. `next` is where the next control begins.
+    fn paint_message(&self, next: f32, sheet: &Sheet, colors: Colors, window: &mut Window, cx: &mut App) -> bool {
+        let Some((key, action)) = &self.message else { return false };
+        let (key, action) = (format!("{key}:"), format!(" {action}"));
+        let start = self.layout.buttons_end() + TIME_X;
+        let end = start + TEXT.width(&key, window, cx);
+        let fits = end + REST.width(&action, window, cx) + TIME_GAP <= next;
+        if fits {
+            sheet.text(&key, (start, BASELINE), (TEXT, colors.accent), window, cx);
+            sheet.text(&action, (end, BASELINE), (REST, colors.accent), window, cx);
+        }
+        fits
+    }
+
     /// The position and after it the duration or, when that is unknown, a note. `next` is where the next control
     /// begins.
     fn paint_time(&self, next: f32, sheet: &Sheet, colors: Colors, window: &mut Window, cx: &mut App) {
         let (position, duration) = &self.time;
         let rest = format!(" {}", duration.as_deref().unwrap_or("can’t seek"));
-        let end = TIME_X + TEXT.width(position, window, cx);
+        let start = self.layout.buttons_end() + TIME_X;
+        let end = start + TEXT.width(position, window, cx);
         let has_rest = end + REST.width(&rest, window, cx) + TIME_GAP <= next;
         if has_rest || duration.is_none() && end + TIME_GAP <= next {
-            sheet.text(position, (TIME_X, BASELINE), (TEXT, colors.text), window, cx);
+            sheet.text(position, (start, BASELINE), (TEXT, colors.text), window, cx);
             if has_rest {
                 sheet.text(&rest, (end, BASELINE), (REST, colors.dim), window, cx);
             }

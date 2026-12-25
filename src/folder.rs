@@ -35,6 +35,12 @@ pub enum ContentFilter {
     OnlyCapable,
 }
 
+impl ContentFilter {
+    /// As the config calls them.
+    pub const NAMES: [(&str, Self); 3] =
+        [("all", Self::All), ("onlyVisible", Self::OnlyVisible), ("onlyCapable", Self::OnlyCapable)];
+}
+
 #[derive(Debug)]
 pub struct Item {
     pub name: OsString,

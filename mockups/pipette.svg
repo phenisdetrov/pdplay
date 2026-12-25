@@ -3,7 +3,9 @@
   <!--
     1 unit = 1 logical pixel.
     The picture and the window are an example.
-    The box follows the cursor, 20 to the right of it and 20 below. Where it does not fit, it goes to the other side of the cursor.
+    The cross is the cursor. When the keys have moved the pipette, the cursor is hidden and the player draws the same cross itself:
+    four arms from 4 to 11 around the middle of the pixel, white and 2 wide in black and 4 wide.
+    The box follows the cross, 20 to the right of it and 20 below. Where it does not fit, it goes to the other side of the cursor.
     The box is 170x206. Everything that floats over the picture has corners of 3, a frame of 1 in the color fill, and black shadows at 55%:
     12 below and blurred by 24, and 2 below and blurred by 2.5.
     8 from its edges: 11x11 pixels of the picture, each 14x14, between lines of 1, black at 22%; the chosen one in the middle in a

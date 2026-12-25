@@ -1,5 +1,5 @@
-//! The video or image in the window: how large it is, which part of it is seen, and what is under its transparent
-//! parts.
+//! The video, image or cover in the window: how large it is, which part of it is seen, and what is under its
+//! transparent parts.
 //!
 //! All lengths are in pixels of the screen.
 
@@ -36,6 +36,15 @@ impl Background {
             "chessDark" => Some(Self::ChessDark),
             "chessLight" => Some(Self::ChessLight),
             _ => parse_color(text).map(Self::Color),
+        }
+    }
+
+    /// As the config calls it.
+    pub fn name(self) -> String {
+        match self {
+            Self::Color(color) => format!("{color:06X}"),
+            Self::ChessDark => "chessDark".to_owned(),
+            Self::ChessLight => "chessLight".to_owned(),
         }
     }
 
@@ -162,6 +171,11 @@ impl PictureView {
     /// Gets a picture ready to be shown in this place.
     pub fn show(&mut self, picture: &Arc<Picture>, place: Bounds<f64>, window: &Window, cx: &mut Context<Self>) {
         let (width, height) = picture.own_size();
+        if let (Some(zoom), Some((_, before))) = (&mut self.zoom, self.given) {
+            // What was in the middle of its place stays there.
+            let middle = |place: Bounds<f64>| (place.origin + place.bottom_right()) / 2.0;
+            zoom.origin = zoom.origin + middle(place) - middle(before);
+        }
         self.given = Some((size(width, height), place));
         match &picture.content {
             Content::Pixels(pixels) if !self.has(picture) => self.set_frame(picture.clone(), picture, pixels, None),
@@ -238,23 +252,47 @@ impl PictureView {
         window.paint_surface(bounds.map(to_window), frame.frame.clone(), background);
     }
 
+    /// Where a point of the screen is in the whole picture, from 0 to 1 in both directions.
+    pub fn locate(&self, at: Point<f64>) -> Option<Point<f64>> {
+        let Bounds { origin, size } = self.area()?;
+        Some(point((at.x - origin.x) / size.width, (at.y - origin.y) / size.height))
+    }
+
+    /// The point of the screen where this place of the picture is.
+    pub fn on_screen(&self, place: Point<f64>) -> Option<Point<f64>> {
+        let Bounds { origin, size } = self.area()?;
+        Some(origin + point(place.x * size.width, place.y * size.height))
+    }
+
+    /// The middle of the pixel that is so many further, `None` where the picture ends. In the direction without a way
+    /// the place stays.
+    pub fn step(&self, place: Point<f64>, (right, down): (i32, i32)) -> Option<Point<f64>> {
+        // A drawing has as many pixels as it takes on the screen.
+        let frame = self.frame.as_ref()?;
+        let own = if frame.drawn.is_some() { self.area()?.size } else { frame.frame.size().map(f64::from) };
+        let step = |place: f64, way: i32, own: f64| {
+            if way == 0 { place } else { ((place * own).floor() + f64::from(way) + 0.5) / own }
+        };
+        let next = point(step(place.x, right, own.width), step(place.y, down, own.height));
+        [next.x, next.y].iter().all(|at| (0.0..1.0).contains(at)).then_some(next)
+    }
+
     /// The colors of `side` x `side` pixels of the frame around the one that is seen at this point of the screen, row
     /// by row. When the file has an alpha channel, also the color and alpha of that one as the file has it.
-    pub fn look_at(&self, cursor: Point<f64>, side: i32, window: &Window) -> Option<(Vec<[u8; 4]>, Option<[u8; 4]>)> {
+    pub fn look_at(&self, at: Point<f64>, side: i32, window: &Window) -> Option<(Vec<[u8; 4]>, Option<[u8; 4]>)> {
         let ((Frame { picture, frame, .. }, bounds), area) = (self.shown()?, self.area()?);
         // As GPUI rounds it.
         let bounds = Bounds::from_corners(bounds.origin.map(f64::round), bounds.bottom_right().map(f64::round));
-        let cursor = cursor.map(|at| at.floor() + 0.5);
-        if !bounds.contains(&cursor) {
+        if !bounds.contains(&at) {
             return None;
         }
         // How many pixels of the frame there are in one of the screen.
         let own = frame.size().map(f64::from);
         let scale = point(own.width / bounds.size.width, own.height / bounds.size.height);
-        let way = cursor - bounds.origin;
+        let way = at - bounds.origin;
         let pixel = point((way.x * scale.x).floor() as i32, (way.y * scale.y).floor() as i32);
-        // The square of the checkerboard under the cursor is that of the pixel in the middle.
-        let from_corner = cursor - area.origin;
+        // The square of the checkerboard at this point is that of the pixel in the middle.
+        let from_corner = at - area.origin;
         let middle = f64::from(side) / 2.0;
         let origin = point(middle - from_corner.x * scale.x, middle - from_corner.y * scale.y);
         let square = f64::from(SQUARE) * f64::from(window.scale_factor()) * scale.x;

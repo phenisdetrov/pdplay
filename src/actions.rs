@@ -46,12 +46,16 @@ pub enum Action {
     SpeedDecrease,
     VolumeIncrease,
     VolumeDecrease,
+    VolumeReset,
     BackgroundCycle,
     PipetteShow,
     InspectorShow,
     BitrateGraphToggle,
     PanelToggle,
     Quit,
+    /// By so many pixels to the right and down.
+    PipetteMove(i32, i32),
+    PipetteCopy,
     PipetteHide,
     InspectorHide,
     TreeHide,
@@ -85,11 +89,11 @@ impl Action {
         let seeks = matches!(self, SeekForward | SeekBackward | SeekForwardSecond | SeekBackwardSecond);
         let sets = matches!(self, SpeedIncrease | SpeedDecrease | VolumeIncrease | VolumeDecrease);
         let moves = matches!(self, FrameForward | FrameBackward | TreePrevious | TreeNext | TreeIn | TreeOut);
-        seeks || sets || moves || matches!(self, Line(_))
+        seeks || sets || moves || matches!(self, PipetteMove(..) | Line(_))
     }
 }
 
-const ACTIONS: [(&str, Place, Action); 72] = {
+const ACTIONS: [(&str, Place, Action); 79] = {
     use crate::line::{Direction::*, Step::*};
     use {Action::*, Edit::*};
     [
@@ -108,12 +112,19 @@ const ACTIONS: [(&str, Place, Action); 72] = {
         ("player.speedDecrease", Place::Player, SpeedDecrease),
         ("player.volumeIncrease", Place::Player, VolumeIncrease),
         ("player.volumeDecrease", Place::Player, VolumeDecrease),
+        ("player.volumeReset", Place::Player, VolumeReset),
         ("player.backgroundCycle", Place::Player, BackgroundCycle),
         ("player.pipetteShow", Place::Player, PipetteShow),
         ("player.inspectorShow", Place::Player, InspectorShow),
         ("player.bitrateGraphToggle", Place::Player, BitrateGraphToggle),
         ("player.panelToggle", Place::Player, PanelToggle),
         ("player.quit", Place::Player, Quit),
+        ("pipette.left", Place::Pipette, PipetteMove(-1, 0)),
+        ("pipette.down", Place::Pipette, PipetteMove(0, 1)),
+        ("pipette.up", Place::Pipette, PipetteMove(0, -1)),
+        ("pipette.right", Place::Pipette, PipetteMove(1, 0)),
+        ("pipette.copy", Place::Pipette, PipetteCopy),
+        ("pipette.playToggle", Place::Pipette, PlayToggle),
         ("pipette.pipetteHide", Place::Pipette, PipetteHide),
         ("inspector.inspectorHide", Place::Inspector, InspectorHide),
         ("tree.treeHide", Place::Tree, TreeHide),
@@ -181,6 +192,12 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// The name of the action in the config.
+    pub fn name(&self) -> &'static str {
+        let is_it = |(_, place, action): &&(&str, Place, Action)| (*place, *action) == (self.place, self.action);
+        ACTIONS.iter().find(is_it).map_or("", |(name, ..)| name)
+    }
+
     /// Whether both cannot be there at the same time.
     pub fn is_same_key(&self, other: &Self) -> bool {
         (self.keys, self.place) == (other.keys, other.place)
@@ -192,11 +209,11 @@ pub struct Bindings(pub Vec<Binding>);
 
 impl Bindings {
     /// What a press does for the one that has the keyboard.
-    pub fn action(&self, press: &Press, place: Place) -> Option<Action> {
+    pub fn find(&self, press: &Press, place: Place) -> Option<Binding> {
         let others = if place.types() { Place::Line } else { Place::All };
         let works = |binding: &&Binding| binding.place == place || binding.place == others;
         let bound = self.0.iter().filter(works).filter(|binding| binding.keys.is_of(press));
-        bound.max_by_key(|binding| (binding.place == place, binding.keys.sides())).map(|binding| binding.action)
+        bound.max_by_key(|binding| (binding.place == place, binding.keys.sides())).copied()
     }
 
     /// The first of the keys of an action, as the config writes it.

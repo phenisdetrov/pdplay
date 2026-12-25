@@ -1,4 +1,4 @@
-//! The box that shows the pixels of the picture around the cursor and the color of the one under it.
+//! The box that shows the pixels of the picture around the chosen one and the color of that one.
 //!
 //! Its coordinates are those of mockups/pipette.svg.
 
@@ -12,8 +12,10 @@ use gpui::*;
 pub const SIDE: i32 = 11;
 const CELL: f32 = 14.0;
 const SIZE: (f32, f32) = (170.0, 206.0);
-/// From the cursor to the box.
+/// From the chosen pixel to the box.
 const DISTANCE: f32 = 20.0;
+/// Where the arms of the cross begin and end, from its middle.
+const ARM: (f32, f32) = (4.0, 11.0);
 const EDGE: f32 = 8.0;
 /// Between the pixels.
 const GRID_OPACITY: f32 = 0.22;
@@ -21,6 +23,10 @@ const RULE_Y: f32 = 169.0;
 const SAMPLE: Area = (8.0, 178.0, 20.0, 20.0);
 
 pub struct Pipette {
+    /// Where the chosen pixel is in the window.
+    pub at: Point<Pixels>,
+    /// Whether the keys have moved it there, away from the cursor.
+    pub is_moved: bool,
     /// As they are shown, row by row.
     pub pixels: Vec<[u8; 4]>,
     /// The color and alpha of the pixel in the middle as the file has it, if it has an alpha channel.
@@ -40,8 +46,21 @@ impl Pipette {
         }
     }
 
-    pub fn paint(&self, cursor: Point<Pixels>, colors: Colors, window: &mut Window, cx: &mut App) {
-        let sheet = Sheet::at(place(cursor, window.viewport_size()));
+    /// In the place of the cursor, and like it.
+    fn paint_cross(&self, window: &mut Window) {
+        let sheet = Sheet::at(self.at);
+        // Black and white can be told from any picture.
+        for (width, color) in [(4.0, 0x000000), (2.0, 0xffffff)] {
+            for start in [-ARM.1, ARM.0] {
+                let (length, side) = (ARM.1 - ARM.0, -width / 2.0);
+                sheet.fill((side, start, width, length), 0.0, rgb(color), window);
+                sheet.fill((start, side, length, width), 0.0, rgb(color), window);
+            }
+        }
+    }
+
+    pub fn paint(&self, colors: Colors, window: &mut Window, cx: &mut App) {
+        let sheet = Sheet::at(place(self.at, window.viewport_size()));
         sheet.float((0.0, 0.0, SIZE.0, SIZE.1), &[FAR, NEAR], colors, window, |window| {
             for (index, color) in self.pixels.iter().enumerate() {
                 let (column, row) = (index % SIDE as usize, index / SIDE as usize);
@@ -64,6 +83,10 @@ impl Pipette {
             let style = Style::mono(15.0).weight(FontWeight::SEMIBOLD);
             sheet.text(&self.text(), (38.0, 193.3), (style, colors.text), window, cx);
         });
+        // Over the shadow of the box.
+        if self.is_moved {
+            self.paint_cross(window);
+        }
     }
 }
 
@@ -71,12 +94,12 @@ fn number([red, green, blue, _]: [u8; 4]) -> Color {
     u32::from_be_bytes([0, red, green, blue])
 }
 
-/// Right of the cursor and below it, or on its other side where the box does not fit.
-fn place(cursor: Point<Pixels>, window: Size<Pixels>) -> Point<Pixels> {
-    let along = |cursor: Pixels, length: f32, whole: Pixels| {
-        let (after, last) = (cursor + px(DISTANCE), whole - px(length));
-        let start = if after <= last { after } else { cursor - px(DISTANCE + length) };
+/// Right of the chosen pixel and below it, or on its other side where the box does not fit.
+fn place(at: Point<Pixels>, window: Size<Pixels>) -> Point<Pixels> {
+    let along = |at: Pixels, length: f32, whole: Pixels| {
+        let (after, last) = (at + px(DISTANCE), whole - px(length));
+        let start = if after <= last { after } else { at - px(DISTANCE + length) };
         start.min(last).max(px(0.0))
     };
-    point(along(cursor.x, SIZE.0, window.width), along(cursor.y, SIZE.1, window.height))
+    point(along(at.x, SIZE.0, window.width), along(at.y, SIZE.1, window.height))
 }

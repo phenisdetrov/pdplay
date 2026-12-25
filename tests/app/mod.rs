@@ -74,27 +74,34 @@ pub fn behaviour(entries: &str) -> Config {
     parse(&format!(r#"{{ "behaviour": [{entries}] }}"#)).unwrap()
 }
 
+/// The same config, but nothing lies over the picture that a test has not asked for: neither a panel at start nor
+/// anything that tells of the pressed keys.
+pub fn bare(config: Config) -> Config {
+    let nothing = Duration::ZERO;
+    Config { panel_active_on_startup: false, message_timeout: nothing, osd_timeout: nothing, ..config }
+}
+
 /// The panel is always there, until its mode is switched.
 const ALWAYS: &str = r#"{ "panelModeCycle": ["always", "toggle", "hover"] }"#;
 
 /// The panel is always there.
 pub fn always() -> Config {
-    behaviour(ALWAYS)
+    bare(behaviour(ALWAYS))
 }
 
 /// The panel appears under the cursor, until its mode is switched.
 pub fn hover() -> Config {
-    behaviour(r#"{ "panelModeCycle": ["hover", "always", "toggle"] }"#)
+    bare(behaviour(r#"{ "panelModeCycle": ["hover", "always", "toggle"] }"#))
 }
 
 /// With the panel always there, `resolveBy`, and the rest of `bind`.
 pub fn bound(by: &str, bind: &str) -> Config {
-    parse(&format!(r#"{{ "bind": {{ "resolveBy": "{by}", {bind} }}, "behaviour": [{ALWAYS}] }}"#)).unwrap()
+    bare(parse(&format!(r#"{{ "bind": {{ "resolveBy": "{by}", {bind} }}, "behaviour": [{ALWAYS}] }}"#)).unwrap())
 }
 
 /// The file tree shows everything.
 pub fn all_items() -> Config {
-    behaviour(r#"{ "treeContentFilter": ["all"] }"#)
+    bare(behaviour(r#"{ "treeContentFilter": ["all"] }"#))
 }
 
 /// What the player gets when it is launched in this folder with this path.
@@ -505,6 +512,16 @@ impl App {
     /// Who has the keyboard.
     pub fn place(&mut self) -> Place {
         self.read(PlayerWindow::place_of_keyboard)
+    }
+
+    /// What the OSD says.
+    pub fn osd(&mut self) -> Option<String> {
+        self.read(|player, _| player.osd().map(|osd| osd.text.clone()))
+    }
+
+    /// The pressed key as the panel shows it, if there is a panel.
+    pub fn message(&mut self) -> Option<String> {
+        self.read(|player, _| player.message().map(|(key, action)| format!("{key}: {action}")))
     }
 
     pub fn panel_mode(&mut self) -> Mode {

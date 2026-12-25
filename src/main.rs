@@ -2,7 +2,7 @@
 
 use futures::channel::mpsc;
 use gpui::{App, AppContext, TitlebarOptions, WindowOptions};
-use gpui_platform_linux::listen_to_raw_keys;
+use gpui_platform_linux::{RawKey, listen_to_raw_keys};
 use pdplay::{
     config::{self, Config, DEFAULT},
     files::Trash,
@@ -90,6 +90,14 @@ fn play(launch: Launch, config: Config) -> Result<(), Message> {
                 player.follow(launches, window, cx);
                 // They come while the platform is busy and are dealt with right after that.
                 let (sender, keys) = mpsc::unbounded();
+                let lost = sender.clone();
+                cx.observe_window_activation(window, move |_, window, _| {
+                    // The system does not tell of keys that are released later.
+                    if !window.is_window_active() {
+                        let _ = lost.unbounded_send(RawKey::Focused(Vec::new()));
+                    }
+                })
+                .detach();
                 listen_to_raw_keys(move |key| {
                     let _ = sender.unbounded_send(key);
                 });

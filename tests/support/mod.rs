@@ -88,6 +88,20 @@ pub fn carried(picture: &Picture) -> usize {
     (0..10).map(digit).sum()
 }
 
+/// An MP3 of a second with these covers: what each of them is by its number in ID3, 3 for the front, and its image.
+pub fn sound_with_covers(covers: &[(u8, &[u8])]) -> Vec<u8> {
+    let mut frames = Vec::new();
+    for (index, (kind, image)) in covers.iter().enumerate() {
+        // Its text says that it is a PNG whatever it is. No two of them may have the same description.
+        let start = [b"\0image/png\0", &[*kind, b'a' + index as u8, 0][..]].concat();
+        frames.extend(
+            [b"APIC", &((start.len() + image.len()) as u32).to_be_bytes()[..], &[0, 0], &start, image].concat(),
+        );
+    }
+    let size = [21, 14, 7, 0].map(|shift| (frames.len() >> shift & 0x7f) as u8);
+    [b"ID3\x03\0\0", &size[..], &frames, &std::fs::read(media("formats/mp3.mp3")).unwrap()].concat()
+}
+
 /// A folder of its own for each test, deleted afterwards.
 pub struct Folder(PathBuf);
 

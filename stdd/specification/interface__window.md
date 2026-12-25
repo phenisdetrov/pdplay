@@ -7,13 +7,13 @@ The window holds one file, or none. From the bottom to the top there lie in it:
 
 | What | When |
 |------|------|
-| the picture (interface__picture.md) | a file is open that has pictures |
+| the picture (interface__picture.md) | a file is open that has pictures or a cover |
 | the bitrate (interface__bitrate.md) | it is switched on and the file has a timeline |
 | the inspector (interface__inspector.md) | it is switched on |
 | the panel (interface__panel.md) | a file is open |
 | the no-file or the error screen (interface__screen.md) | no file is given, or it has failed |
 | the file tree (interface__tree.md) | it is switched on |
-| the pipette (interface__pipette.md) | it is switched on and the file has pictures |
+| the pipette (interface__pipette.md) | it is switched on and the file has pictures or a cover |
 
 What the mouse does goes to the topmost of them under the cursor; the bitrate has no use for it and lets it through, and so does a panel that is hidden. A button that is pressed on one of them belongs to it until it is released, wherever the cursor is.
 

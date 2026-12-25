@@ -9,6 +9,7 @@ mod interface__bitrate;
 mod interface__inspector;
 mod interface__keys;
 mod interface__line;
+mod interface__osd;
 mod interface__panel;
 mod interface__picture;
 mod interface__pipette;

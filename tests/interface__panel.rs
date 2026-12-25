@@ -120,7 +120,7 @@ fn is_visible(app: &mut App) -> bool {
 }
 
 fn toggle() -> Config {
-    behaviour(r#"{ "panelModeCycle": ["toggle", "hover", "always"] }"#)
+    bare(behaviour(r#"{ "panelModeCycle": ["toggle", "hover", "always"] }"#))
 }
 
 fn narrow(name: &str, width: f32) -> PanelShot {
@@ -1031,6 +1031,186 @@ fn i__time_needs_24_pixels() {
     }
 }
 
+// ---- the pressed key
+
+/// A config where the panel is always there and shows the pressed keys for so many milliseconds.
+fn telling(timeout: u32) -> Config {
+    Config {
+        osd_timeout: std::time::Duration::ZERO,
+        ..behaviour(&format!(r#"{{ "panelModeCycle": ["always"] }}, {{ "messageTimeout": {timeout} }}"#))
+    }
+}
+
+/// Where the text of the panel begins and ends, looked for from the last button up to `end`.
+fn text_of(app: &mut App, start: f32, end: f32) -> Option<(f32, f32)> {
+    let shot = app.shot();
+    let (width, height) = shot.size;
+    let extent = shot.extent((start..end.min(width), height - 38.0..height - 2.0), SURFACE);
+    extent.map(|[left, _, right, _]| (left, right))
+}
+
+/// Whether anything of the text of the panel has this color.
+fn has_color(app: &mut App, color: [u8; 3]) -> bool {
+    app.shot().count((165.0..700.0, PANEL + 14.0..HEIGHT - 2.0), |shown| shown == color) > 0
+}
+
+// Given: files of each kind; keys of the file, of the file tree, of a line that is typed, of the inspector and of the
+// pipette, also ones that change nothing and those that are bound to one side; letters that are typed; the buttons of
+// the panel.
+// Expected: the key and the action stand after the buttons instead of the time or the note, as the config names them. A
+// letter and a button are not shown.
+#[test]
+fn i__pressed_key_is_shown_in_place_of_time() {
+    for (name, before, keys, expected) in [
+        (VIDEO, "", "b", "b: player.backgroundCycle"),
+        (VIDEO, "", "lshift+k", "shift+k: player.speedIncrease"),
+        (VIDEO, "", "rshift+up", "shift+up: player.speedIncrease"),
+        (VIDEO, "", ".", ".: player.frameForward"),
+        (VIDEO, "", "p", "p: all.panelModeCycle"),
+        (VIDEO, "", "o", "o: player.panelToggle"),
+        (VIDEO, "b", "l", "l: player.seekForward"),
+        (VIDEO, "c", "escape", "escape: pipette.pipetteHide"),
+        (VIDEO, "i", "i", "i: inspector.inspectorHide"),
+        (VIDEO, "", "tab", "tab: player.treeShow"),
+        (VIDEO, "tab", "down", "down: tree.next"),
+        (VIDEO, "tab", "m", "m: all.volumeMute"),
+        (VIDEO, "tab f", "lctrl+a", "ctrl+a: line.selectAll"),
+        (VIDEO, "tab f", "backspace", "backspace: line.deleteBack"),
+        (SILENT, "", "k", "k: player.volumeIncrease"),
+        (AUDIO, "", "space", "space: player.playToggle"),
+        (ENDLESS, "", "l", "l: player.seekForward"),
+        (IMAGE, "", "b", "b: player.backgroundCycle"),
+        (IMAGE, "", "space", "space: player.playToggle"),
+    ] {
+        let mut app = App::open_with(name, telling(1000));
+        before.split_whitespace().for_each(|key| app.key(key));
+        app.key(keys);
+        assert_eq!(app.message().as_deref(), Some(expected), "{name} {before} {keys}");
+        let start = if name == IMAGE { 96.0 } else { 176.0 };
+        let (left, right) = text_of(&mut app, start - 13.0, 700.0).unwrap();
+        assert_near(left.into(), start.into(), 4.0);
+        assert_near(right.into(), (start + 8.65 * expected.len() as f32).into(), 4.0);
+        app.wait(1.1);
+        assert_eq!(app.message(), None);
+        assert_eq!(text_of(&mut app, start - 13.0, 700.0).is_some(), name != IMAGE, "{name}");
+    }
+
+    let config = parse(r#"{ "bind": { "list": [{ "player.repeatToggle": ["lctrl+x", "alt+ctrl+y"] }] } }"#).unwrap();
+    let mut app = App::open_with(VIDEO, config);
+    for (keys, expected) in [("lctrl+x", "lctrl+x"), ("lctrl+lalt+y", "ctrl+alt+y")] {
+        app.key(keys);
+        assert_eq!(app.message(), Some(format!("{expected}: player.repeatToggle")));
+    }
+    app.wait(1.1);
+    app.keys("tab f");
+    app.wait(1.1);
+    for key in ["a", "lshift", "z", "lctrl+f5"] {
+        app.key(key);
+        assert_eq!(app.message(), None, "{key}");
+    }
+    let mut app = App::open_with(VIDEO, telling(1000));
+    [PLAY_PAUSE, REPEAT, (VOLUME + 10.0, SLIDERS), (640.0, TIMELINE)].iter().for_each(|at| app.click(*at));
+    assert_eq!(app.message(), None);
+}
+
+// Given: a key pressed over a video.
+// Expected: the text is on the line of the time, all of it in the color `accent`: no point of the text is brighter in
+// any other way. The key is bolder than the action.
+#[test]
+fn i__pressed_key_looks_as_in_mockup() {
+    let mut app = App::open_with(VIDEO, telling(1000));
+    assert!(has_color(&mut app, TEXT) && !has_color(&mut app, ACCENT));
+    app.key("b");
+    assert!(has_color(&mut app, ACCENT));
+    let shot = app.shot();
+    let is_between = |shown: [u8; 3]| {
+        // As far from the ground as the letter covers the point.
+        let share = |color: usize| {
+            (f64::from(shown[color]) - f64::from(SURFACE[color]))
+                / (f64::from(ACCENT[color]) - f64::from(SURFACE[color]))
+        };
+        (share(0) - share(1)).abs() < 0.15 && (-0.05..=1.05).contains(&share(0))
+    };
+    let text = (165.0..700.0, PANEL + 14.0..HEIGHT - 2.0);
+    assert_eq!(shot.count(text, |shown| !is_between(shown)), 0);
+    // The colon and the points of the letters stand on the line of the digits of the time.
+    let colon = (after(1.0)..after(2.0), PANEL + 14.0..HEIGHT - 2.0);
+    assert_near(shot.extent(colon, SURFACE).unwrap()[3].into(), (PANEL + 37.0).into(), 0.75);
+}
+
+// Given: several timeouts; a key pressed once, again before the time is over, another one, one that is held and does
+// not repeat, also when the system tells of no repeat, and one that repeats; the window that loses the keyboard.
+// Expected: it is there for its time, counted from the last press. Another key takes its place at once. While a key is
+// held it stays, and goes when the key is released if its time is over. With 0 it is never there.
+#[test]
+fn i__pressed_key_stays_for_its_timeout() {
+    use gpui_platform_linux::RawKey;
+    let (b, r) = (Some("b: player.backgroundCycle"), Some("r: player.repeatToggle"));
+    for timeout in [100, 1000, 1500] {
+        let seconds = f64::from(timeout) / 1000.0;
+        let mut app = App::open_with(VIDEO, telling(timeout));
+        app.key("b");
+        app.wait(seconds - 0.02);
+        assert_eq!(app.message().as_deref(), b);
+        app.key("b");
+        app.wait(seconds - 0.02);
+        assert_eq!(app.message().as_deref(), b);
+        app.key("r");
+        assert_eq!(app.message().as_deref(), r);
+        app.wait(seconds - 0.02);
+        assert_eq!(app.message().as_deref(), r);
+        app.wait(0.04);
+        assert_eq!(app.message(), None);
+        assert!(!has_color(&mut app, ACCENT));
+
+        app.hold("b");
+        app.wait(seconds + 0.5);
+        assert_eq!(app.message().as_deref(), b);
+        app.let_go("b");
+        assert_eq!(app.message(), None);
+        app.hold("b");
+        app.wait(seconds + 0.5);
+        app.raw_key(RawKey::Focused(Vec::new()));
+        assert_eq!(app.message(), None);
+        app.hold_long("j");
+        app.wait(seconds + 0.5);
+        app.let_go("j");
+        assert_eq!(app.message().as_deref(), Some("j: player.volumeDecrease"));
+        app.wait(seconds + 0.02);
+        assert_eq!(app.message(), None);
+    }
+    let mut app = App::open_with(VIDEO, telling(0));
+    app.hold("b");
+    assert_eq!(app.message(), None);
+    assert!(!has_color(&mut app, ACCENT));
+}
+
+// Given: windows in which a little more and a little less than 24 pixels are left after the text: a video, one without
+// sound, one of unknown duration and an image.
+// Expected: with less the time stays as it was without the key, and an image has nothing there.
+#[test]
+fn i__pressed_key_needs_24_pixels() {
+    // From the right edge to the icon after the text.
+    for (name, right) in [(VIDEO, 436.0), (SILENT, 222.0), (ENDLESS, 436.0), (IMAGE, 0.0)] {
+        // As long as `space: player.playToggle` is.
+        let start = if name == IMAGE { 96.0 } else { 176.0 };
+        let narrowest: f32 = start + 8.65 * 24.0 + 24.0 + right;
+        for (width, expected) in [(narrowest + 2.0, true), (narrowest - 2.0, false)] {
+            // The wide sliders need this much.
+            assert!(name == IMAGE || width >= 608.0 || right == 222.0, "{width}");
+            let mut app = Setup::of(name).config(telling(1000)).size(width.ceil(), 400.0).start();
+            app.player(|player| player.set_playing(false));
+            let before = app.shot();
+            app.key("space");
+            let shot = app.shot();
+            let place = (start - 13.0..width - right - 13.0, 362.0..398.0);
+            let has_message = shot.count(place.clone(), |shown| shown == ACCENT) > 0;
+            assert_eq!(has_message, expected, "{name} {width}");
+            assert_eq!(shot.is_same(&before, place), !expected, "{name} {width}");
+        }
+    }
+}
+
 // ---- when it is visible
 
 // Given: the "always" mode, a window whose height above the panel fits the video exactly; the cursor never near the
@@ -1166,7 +1346,7 @@ fn i__hover_mode_ignores_everything_else() {
     }
 }
 
-// Given: the "toggle" mode from the start and after a switch, a window of the video's proportions; the key O pressed with
+// Given: the "toggle" mode from the start and after a switch, with the panel hidden; a window of the video's proportions; the key O pressed with
 // the cursor away from the panel and over it; the cursor held in both places for long; another file.
 // Expected: the panel is hidden until the key is pressed and then there at once, over the picture, until it is pressed
 // again. The cursor changes nothing, the buttons work while the panel is there, and the next file has it too.
@@ -1174,11 +1354,8 @@ fn i__hover_mode_ignores_everything_else() {
 fn i__toggle_mode_obeys_only_its_key() {
     let folder = Folder::new();
     ["a.mp4", "b.mp4"].iter().for_each(|name| folder.copy("video_larger_than_window.mp4", name));
-    for (config, start) in [(toggle(), ""), (always(), "p"), (hover(), "p p")] {
+    for (config, start) in [(toggle(), ""), (always(), "p o"), (hover(), "p p o")] {
         let mut app = Setup::new(launch_in(&folder.path(""), "a.mp4")).config(config).size(800.0, 600.0).start();
-        // With the cursor there the panel of the `hover` mode is up when the mode is switched.
-        app.move_to((400.0, 580.0));
-        app.wait(0.5);
         start.split_whitespace().for_each(|key| app.key(key));
         let (inside, outside) = ((400.0, 580.0), (400.0, 300.0));
         let stays = |app: &mut App, expected: bool| {
@@ -1219,6 +1396,57 @@ fn i__toggle_mode_obeys_only_its_key() {
     }
 }
 
+// Given: every mode as the first one, `panelActiveOnStartup` left out and with both values; a file and none that opens.
+// Expected: in the "toggle" mode the panel is there from the start or not, as the config says; without the setting it
+// is. In the other modes it changes nothing. Before a file is open there is no panel, the next file has it.
+#[test]
+fn i__config_says_whether_panel_is_there_at_start() {
+    for (mode, setting, expected) in [
+        ("toggle", "", true),
+        ("toggle", r#", { "panelActiveOnStartup": true }"#, true),
+        ("toggle", r#", { "panelActiveOnStartup": false }"#, false),
+        ("always", r#", { "panelActiveOnStartup": false }"#, true),
+        ("hover", r#", { "panelActiveOnStartup": true }"#, false),
+    ] {
+        let config = behaviour(&format!(r#"{{ "panelModeCycle": ["{mode}"] }}{setting}"#));
+        let mut app = App::open_with(VIDEO, config.clone());
+        assert_eq!(is_visible(&mut app), expected, "{mode}{setting}");
+        app.wait(0.5);
+        assert_eq!(is_visible(&mut app), expected, "{mode}{setting}");
+        let mut app = App::open_with("missing.mp4", config);
+        assert!(!app.shot().has_drawing((0.0..WIDTH, PANEL..HEIGHT), SURFACE));
+        app.drop_files((840.0, 360.0), &[media(VIDEO)]);
+        assert_eq!(is_visible(&mut app), expected, "{mode}{setting}");
+    }
+}
+
+// Given: the panel in the mode "always", in the mode "hover" under the cursor, away from it and while it is about to
+// appear, and in the "toggle" mode shown by its key; then switches until the mode is "toggle".
+// Expected: the panel is there afterwards if it was there right before, and stays so.
+#[test]
+fn i__switch_to_toggle_mode_leaves_panel() {
+    let with = |list: &str| bare(behaviour(&format!(r#"{{ "panelModeCycle": {list} }}"#)));
+    let (over, beside) = ((640.0, 688.0), (640.0, 300.0));
+    for (list, at, waits, keys, expected) in [
+        (r#"["always", "toggle"]"#, beside, 0.0, "p", true),
+        (r#"["hover", "toggle"]"#, beside, 0.0, "p", false),
+        (r#"["hover", "toggle"]"#, over, 0.35, "p", true),
+        (r#"["hover", "toggle"]"#, over, 0.2, "p", false),
+        (r#"["toggle", "always"]"#, beside, 0.0, "p p", true),
+        (r#"["toggle", "hover"]"#, beside, 0.0, "o p p", false),
+        (r#"["toggle"]"#, beside, 0.0, "o p", true),
+    ] {
+        let mut app = App::open_with(VIDEO, with(list));
+        app.move_to(at);
+        app.wait(waits);
+        app.keys(keys);
+        assert_eq!((app.panel_mode(), is_visible(&mut app)), (Mode::Toggle, expected), "{list} {keys}");
+        app.move_to(beside);
+        app.wait(0.5);
+        assert_eq!(is_visible(&mut app), expected, "{list} {keys}");
+    }
+}
+
 // Given: the other two modes, the key O pressed with the cursor away from the panel.
 // Expected: the panel stays as it is.
 #[test]
@@ -1236,7 +1464,8 @@ fn i__other_modes_ignore_key_of_toggle_mode() {
 // Given: lists of one, two and three modes, and the key P pressed so often that each list is gone through more than
 // once while a video plays; the screens in all modes.
 // Expected: the first mode of the list is there at start, each press brings the next one, after the last one the first.
-// The panel is there only in the mode "always", and the video plays on. The screens never have it.
+// The panel is there in the mode "always" and stays in "toggle" after it, and the video plays on. The screens never
+// have it.
 #[test]
 fn i__modes_are_those_of_config() {
     use Mode::{Always, Hover, Toggle};
@@ -1247,10 +1476,12 @@ fn i__modes_are_those_of_config() {
         (r#"["always", "toggle", "hover"]"#, &[Always, Toggle, Hover]),
         (r#"["toggle", "always", "hover"]"#, &[Toggle, Always, Hover]),
     ] {
-        let config = behaviour(&format!(r#"{{ "panelModeCycle": {list} }}"#));
+        let config = bare(behaviour(&format!(r#"{{ "panelModeCycle": {list} }}"#)));
         let mut app = App::open_with(VIDEO, config.clone());
+        let mut was_visible = false;
         for mode in modes.iter().cycle().take(5) {
-            assert_eq!((app.panel_mode(), is_visible(&mut app)), (*mode, *mode == Always), "{list}");
+            was_visible = *mode == Always || *mode == Toggle && was_visible;
+            assert_eq!((app.panel_mode(), is_visible(&mut app)), (*mode, was_visible), "{list}");
             app.key("p");
         }
         app.wait(0.5);
@@ -1266,7 +1497,7 @@ fn i__modes_are_those_of_config() {
     }
 
     // With nothing to switch to, the panel stays as it is.
-    let mut app = App::open_with(VIDEO, behaviour(r#"{ "panelModeCycle": ["toggle"] }"#));
+    let mut app = App::open_with(VIDEO, bare(behaviour(r#"{ "panelModeCycle": ["toggle"] }"#)));
     app.keys("o p");
     assert!(is_visible(&mut app));
 }

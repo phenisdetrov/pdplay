@@ -96,6 +96,7 @@ impl Made {
             is_still: false,
             pictures: Some(Box::new(self.track())),
             sound: None,
+            cover: None,
         }
     }
 

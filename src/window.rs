@@ -1,15 +1,16 @@
 //! The contents of the window: the file it holds, what lies in it over what, and who gets the mouse and the keyboard.
 
 use crate::{
-    actions::{Action, Place},
+    actions::{Action, Binding, Place},
     bitrate::{self, Strip},
-    config::Config,
+    config::{Config, name_of},
     files::Trash,
-    folder::{Found, Known, Neighbours, place_of},
+    folder::{ContentFilter, Found, Known, Neighbours, place_of},
     inspector::Inspector,
     keys::Keyboard,
     launch::Launch,
     opening::{Open, Opening, Playing},
+    osd::{self, Osd, Told},
     panel::{self, Panel, SPEEDS, Shown, VOLUMES},
     picture::{PictureView, too_large},
     pipette::{self, Pipette},
@@ -34,6 +35,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use xkbcommon::xkb::Keycode;
 
 /// How long the cursor is seen after it has moved.
 const CURSOR_STAYS: Duration = Duration::from_secs(1);
@@ -65,8 +67,19 @@ enum Layer {
 struct Drawn {
     picture: Option<Arc<Picture>>,
     panel: Option<Shown>,
+    /// Whether there is a picture or one is still to come.
+    has_pictures: bool,
     /// Whether they will change without the user.
     is_changing: bool,
+}
+
+/// The key that was pressed last, for the panel.
+struct Pressed {
+    code: Keycode,
+    message: panel::Message,
+    /// It has been there for its time and stays only while the key is held.
+    is_over: bool,
+    _ends: Task<()>,
 }
 
 pub struct PlayerWindow {
@@ -83,6 +96,8 @@ pub struct PlayerWindow {
     settings: Settings,
     known: Known,
     neighbours: Entity<Neighbours>,
+    /// Whether it was a key that last asked for one of them.
+    is_asked_by_key: bool,
     drawn: Drawn,
 
     picture: Entity<PictureView>,
@@ -104,9 +119,15 @@ pub struct PlayerWindow {
     over_file: Place,
     /// What had it when the last key was pressed.
     pressed_in: Place,
+    /// The held keys whose actions are done again and again, the last pressed one at the end.
+    repeating: Vec<(Keycode, Task<()>)>,
+    pressed: Option<Pressed>,
+    osd: Option<Osd>,
 
     /// Where the cursor is, if it is in the window.
     cursor: Option<Point<Pixels>>,
+    /// The place in the picture that the keys have moved the pipette to, until the cursor moves.
+    aim: Option<Point<f64>>,
     /// The mouse buttons that are held, and what they were pressed on.
     held: Vec<(MouseButton, Layer)>,
     /// Whether the cursor has been outside, where a button may have been released.
@@ -138,12 +159,13 @@ impl PlayerWindow {
             content: Self::content(&launch, opening, card.clone(), window, cx),
             settings: initial_settings(&config),
             neighbours: Self::neighbours(&launch, &known, window, cx),
+            is_asked_by_key: false,
             known,
             card,
             launch,
             drawn: Drawn::default(),
             picture: cx.new(|_| PictureView::new(config.background[0])),
-            panel: cx.new(|_| Panel::new(config.panel_mode_cycle[0])),
+            panel: cx.new(|_| Panel::new(config.panel_mode_cycle[0], config.panel_active_on_startup)),
             strip: None,
             inspector: None,
             tree: None,
@@ -154,7 +176,11 @@ impl PlayerWindow {
             keyboard: Keyboard::new(config.resolve_by),
             over_file: Place::Player,
             pressed_in: Place::Player,
+            repeating: Vec::new(),
+            pressed: None,
+            osd: None,
             cursor: None,
+            aim: None,
             held: Vec::new(),
             was_outside: false,
             hiding_cursor: None,
@@ -194,7 +220,11 @@ impl PlayerWindow {
     fn neighbours(launch: &Launch, known: &Known, window: &mut Window, cx: &mut Context<Self>) -> Entity<Neighbours> {
         let neighbours = cx.new(|_| Neighbours::new(launch.clone(), known.clone()));
         cx.subscribe_in(&neighbours, window, |player, _, Found(path), window, cx| {
-            player.open(path.clone(), window, cx)
+            player.open(path.clone(), window, cx);
+            if player.is_asked_by_key {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                player.tell(Told::Text(format!("File: {name}")), cx);
+            }
         })
         .detach();
         neighbours
@@ -227,16 +257,13 @@ impl PlayerWindow {
         self.panel.update(cx, |panel, cx| panel.let_go(None, cx));
         self.picture.update(cx, |picture, _| picture.start_anew());
         self.strip = self.strip.take().map(|_| Strip::new(self.config.bitrate_unit));
-        self.inspector = None;
+        (self.inspector, self.aim) = (None, None);
         self.drawn = Drawn::default();
     }
 
     fn finish_opening(&mut self, playing: Result<Playing, Error>, window: &mut Window, cx: &mut Context<Self>) {
         match playing {
             Ok(playing) => {
-                if !playing.player.has_pictures() {
-                    self.close_pipette();
-                }
                 if let Some(path) = place_of(&self.launch) {
                     self.known.remember(&path);
                 }
@@ -344,6 +371,15 @@ impl PlayerWindow {
         &self.panel
     }
 
+    /// The pressed key that the panel shows.
+    pub fn message(&self) -> Option<&panel::Message> {
+        self.pressed.as_ref().map(|pressed| &pressed.message)
+    }
+
+    pub fn osd(&self) -> Option<&Osd> {
+        self.osd.as_ref()
+    }
+
     /// The bitrate as it was drawn last.
     pub fn strip(&self) -> Option<&Strip> {
         self.strip.as_ref().filter(|_| self.has_timeline())
@@ -373,17 +409,54 @@ impl PlayerWindow {
 
     /// What the pipette shows now.
     pub fn pipette(&self, window: &Window, cx: &App) -> Option<Pipette> {
-        let cursor = self.cursor.filter(|_| self.place_of_keyboard(cx) == Place::Pipette)?;
-        if self.layer_at(cursor, window, cx) != Layer::Picture {
+        if self.place_of_keyboard(cx) != Place::Pipette {
             return None;
         }
-        let (pixels, in_file) = self.picture.read(cx).look_at(on_screen(cursor, window), pipette::SIDE, window)?;
-        Some(Pipette { pixels, in_file })
+        let (at, picture) = (self.cursor?, self.picture.read(cx));
+        let at = match self.aim {
+            Some(aim) => picture.on_screen(aim)?,
+            // In the middle of a pixel of the screen.
+            None => on_screen(at, window).map(|at| at.floor() + 0.5),
+        };
+        let in_window = if self.aim.is_some() { in_window(at, window) } else { self.cursor? };
+        if self.layer_at(in_window, window, cx) != Layer::Picture {
+            return None;
+        }
+        let (pixels, in_file) = picture.look_at(at, pipette::SIDE, window)?;
+        Some(Pipette { at: in_window, is_moved: self.aim.is_some(), pixels, in_file })
+    }
+
+    /// Moves the pipette by so many pixels of the picture, as far as that is seen.
+    fn move_pipette(&mut self, way: (i32, i32), window: &Window, cx: &mut Context<Self>) {
+        if self.pipette(window, cx).is_none() {
+            return;
+        }
+        let picture = self.picture.read(cx);
+        let aim = self.aim.or_else(|| picture.locate(on_screen(self.cursor?, window).map(|at| at.floor() + 0.5)));
+        let before = self.aim;
+        self.aim = aim.and_then(|aim| picture.step(aim, way));
+        let is_seen =
+            |at: Point<f64>| Bounds::new(Point::default(), window.viewport_size()).contains(&in_window(at, window));
+        let is_there = self.aim.and_then(|aim| picture.on_screen(aim)).is_some_and(is_seen);
+        if !is_there || self.pipette(window, cx).is_none() {
+            self.aim = before;
+        }
+        if self.aim.is_some() {
+            cx.hide_cursor_until_mouse_moves();
+        }
+    }
+
+    /// Copies the color and closes the pipette.
+    fn copy_color(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Told> {
+        let text = self.pipette(window, cx)?.text();
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        self.close_pipette();
+        Some(Told::Text(format!("Copied {text}")))
     }
 
     fn close_pipette(&mut self) {
         if self.over_file == Place::Pipette {
-            self.over_file = Place::Player;
+            (self.over_file, self.aim) = (Place::Player, None);
         }
     }
 
@@ -411,6 +484,9 @@ impl PlayerWindow {
     }
 
     fn move_cursor(&mut self, cursor: Option<Point<Pixels>>, window: &Window, cx: &mut Context<Self>) {
+        if cursor != self.cursor {
+            self.aim = None;
+        }
         self.cursor = cursor;
         let has_panel = self.held.iter().any(|(_, layer)| *layer == Layer::Panel);
         let is_covered = |at| matches!(self.layer_at(at, window, cx), Layer::Tree | Layer::Screen);
@@ -482,9 +558,8 @@ impl PlayerWindow {
                 self.picture.update(cx, |picture, _| picture.press(on_screen(position, window)));
             }
             (Layer::Picture, MouseButton::Left, _) => {
-                if let Some(pipette) = self.pipette(window, cx) {
-                    cx.write_to_clipboard(ClipboardItem::new_string(pipette.text()));
-                    self.close_pipette();
+                if let Some(told) = self.copy_color(window, cx) {
+                    self.tell(told, cx);
                 }
             }
             (Layer::Panel, _, Content::File(Playing { player, .. })) => {
@@ -515,6 +590,9 @@ impl PlayerWindow {
                 let initial = initial_settings(&self.config);
                 let asked = self.panel.update(cx, |panel, cx| panel.release(button, player, initial, cx));
                 if let Some(action) = asked {
+                    if matches!(action, Action::Previous | Action::Next) {
+                        self.is_asked_by_key = false;
+                    }
                     self.act(action, window, cx);
                 }
             }
@@ -567,8 +645,11 @@ impl PlayerWindow {
     }
 
     pub fn key(&mut self, key: RawKey, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(press) = self.keyboard.follow(key) else { return };
-        let place = self.place_of_keyboard(cx);
+        let Some(press) = self.keyboard.follow(key) else {
+            self.repeating.retain(|(code, _)| self.keyboard.holds(*code));
+            return self.end_message(cx);
+        };
+        let (code, place) = (press.code, self.place_of_keyboard(cx));
         if !press.is_repeated {
             self.pressed_in = place;
             if let Some(tree) = &self.tree {
@@ -578,44 +659,186 @@ impl PlayerWindow {
             // A key that is still held from before is not meant for the one that has the keyboard now.
             return;
         }
-        match (self.config.bindings.action(&press, place), &self.tree) {
-            (Some(action), _) if press.is_repeated && !action.repeats() => {}
-            (Some(action), _) => self.act(action, window, cx),
-            (None, Some(tree)) if place.types() => {
-                if let Some(text) = self.keyboard.text(press) {
+        cx.notify();
+        let binding = self.config.bindings.find(&press, place);
+        match (binding, press.is_repeated) {
+            (Some(binding), false) => {
+                if binding.action.repeats() {
+                    self.repeat(code, place, window, cx);
+                }
+                self.show_message(code, binding, cx);
+                self.act_by_key(binding.action, true, window, cx);
+            }
+            // The system repeats only the last key, so the player does that itself.
+            (Some(binding), true) if binding.action.repeats() => {}
+            (Some(binding), true) => self.show_message(code, binding, cx),
+            (None, _) => {
+                if let Some(tree) = self.tree.as_ref().filter(|_| place.types())
+                    && let Some(text) = self.keyboard.text(press)
+                {
                     tree.update(cx, |tree, cx| tree.type_text(&text, cx));
                 }
             }
-            (None, _) => {}
         }
+    }
+
+    fn act_by_key(&mut self, action: Action, is_told: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(action, Action::Previous | Action::Next) {
+            self.is_asked_by_key = true;
+        }
+        if let Some(told) = self.act(action, window, cx).filter(|_| is_told) {
+            self.tell(told, cx);
+        }
+    }
+
+    /// Does what the key means again and again while it is held and the same has the keyboard.
+    fn repeat(&mut self, code: Keycode, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(delay) = self.keyboard.delay else { return };
+        let step = Duration::from_secs(1) / self.config.repeat_rate;
+        let task = cx.spawn_in(window, async move |player, cx| {
+            let executor = cx.background_executor().clone();
+            let mut next = executor.now() + delay;
+            loop {
+                executor.timer(next.saturating_duration_since(executor.now())).await;
+                let goes_on = player.update_in(cx, |player, window, cx| {
+                    let goes_on = player.act_again(code, place, window, cx);
+                    if !goes_on {
+                        player.repeating.retain(|(repeating, _)| *repeating != code);
+                    }
+                    goes_on
+                });
+                if !goes_on.unwrap_or(false) {
+                    return;
+                }
+                // One that comes late does not put off the others, but they do not pile up either.
+                next = (next + step).max(executor.now());
+            }
+        });
+        self.repeating.push((code, task));
+    }
+
+    /// Tells whether it is to be done once more.
+    fn act_again(&mut self, code: Keycode, place: Place, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.place_of_keyboard(cx) != place {
+            return false;
+        }
+        let press = self.keyboard.repeat(code);
+        let binding = press.and_then(|press| self.config.bindings.find(&press, place));
+        let Some(binding) = binding.filter(|binding| binding.action.repeats()) else { return false };
+        // Of several held keys only the last one is told of, or they would take turns.
+        let is_last = self.repeating.last().is_some_and(|(last, _)| *last == code);
+        if is_last {
+            self.show_message(code, binding, cx);
+        }
+        self.act_by_key(binding.action, is_last, window, cx);
+        true
+    }
+
+    // ---- what is told of the keys
+
+    fn show_message(&mut self, code: Keycode, binding: Binding, cx: &mut Context<Self>) {
+        let timeout = self.config.message_timeout;
+        if timeout.is_zero() {
+            return;
+        }
+        let ends = cx.spawn(async move |player, cx| {
+            cx.background_executor().timer(timeout).await;
+            let _ = player.update(cx, |player, cx| {
+                if let Some(pressed) = &mut player.pressed {
+                    pressed.is_over = true;
+                }
+                player.end_message(cx);
+            });
+        });
+        let message = (binding.keys.to_string(), binding.name());
+        self.pressed = Some(Pressed { code, message, is_over: false, _ends: ends });
+    }
+
+    /// Takes the pressed key off the panel if it is time and it is not held any more.
+    fn end_message(&mut self, cx: &mut Context<Self>) {
+        if self.pressed.as_ref().is_some_and(|pressed| pressed.is_over && !self.keyboard.holds(pressed.code)) {
+            self.pressed = None;
+            cx.notify();
+        }
+    }
+
+    /// Shows the OSD.
+    fn tell(&mut self, told: Told, cx: &mut Context<Self>) {
+        let timeout = self.config.osd_timeout;
+        if timeout.is_zero() {
+            return;
+        }
+        let (text, is_waiting) = match told {
+            Told::Text(text) => (text, false),
+            Told::Position => self.position_told().unwrap_or_default(),
+        };
+        let ends = cx.spawn(async move |player, cx| {
+            let flash = osd::FLASH.min(timeout);
+            cx.background_executor().timer(flash).await;
+            let _ = player.update(cx, |player, cx| {
+                if let Some(osd) = &mut player.osd {
+                    osd.is_lit = false;
+                }
+                cx.notify();
+            });
+            cx.background_executor().timer(timeout - flash).await;
+            let _ = player.update(cx, |player, cx| {
+                player.osd = None;
+                cx.notify();
+            });
+        });
+        self.osd = Some(Osd { text, is_waiting, is_lit: true, _ends: ends });
         cx.notify();
+    }
+
+    /// The position for the OSD, and whether it is about to change by a step.
+    fn position_told(&self) -> Option<(String, bool)> {
+        self.player().map(|player| {
+            // Asked first: a step that is done after this is looked at once more.
+            let is_stepping = player.is_stepping();
+            (panel::exact_time(player.position(), player.duration()), is_stepping)
+        })
     }
 
     // ---- what can be done
 
-    fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+    /// Tells what the OSD says when a key has asked for this, nothing if it has done nothing.
+    fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) -> Option<Told> {
+        cx.notify();
+        let mut told = None;
         match action {
             Action::PanelModeCycle => {
-                let mode = *next(&self.config.panel_mode_cycle, &mut self.panel_mode);
+                let mode = *next(&self.config.panel_mode_cycle, &mut self.panel_mode)?;
                 self.panel.update(cx, |panel, _| panel.set_mode(mode));
+                told = Some(format!("Panel: {}", name_of(&mode, &panel::Mode::NAMES)));
             }
             Action::PanelToggle => self.panel.update(cx, |panel, _| panel.toggle()),
-            Action::ThemeCycle => _ = next(&self.config.theme, &mut self.theme),
+            Action::ThemeCycle => {
+                told = Some(format!("Theme: {}", next(&self.config.theme, &mut self.theme)?.name));
+            }
             Action::BackgroundCycle => {
-                let background = *next(&self.config.background, &mut self.background);
+                let background = *next(&self.config.background, &mut self.background)?;
                 self.picture.update(cx, |picture, _| picture.background = background);
+                told = Some(format!("Background: {}", background.name()));
             }
             Action::ContentFilterCycle => {
-                let filter = *next(&self.config.tree_content_filter, &mut self.content_filter);
+                let filter = *next(&self.config.tree_content_filter, &mut self.content_filter)?;
                 if let Some(tree) = &self.tree {
                     tree.update(cx, |tree, cx| tree.set_content_filter(filter, cx));
                 }
+                told = Some(format!("Filter: {}", name_of(&filter, &ContentFilter::NAMES)));
             }
-            Action::VolumeMute => match self.player() {
-                Some(player) => player.set_muted(!player.settings().is_muted),
-                None => self.settings.is_muted = !self.settings.is_muted,
-            },
+            Action::VolumeMute => {
+                let is_muted = !self.player().map_or(self.settings, Player::settings).is_muted;
+                match self.player() {
+                    Some(player) => player.set_muted(is_muted),
+                    None => self.settings.is_muted = is_muted,
+                }
+                told = Some(if is_muted { "Muted" } else { "Unmuted" }.to_owned());
+            }
             Action::PipetteShow if self.player().is_some_and(Player::has_pictures) => self.over_file = Place::Pipette,
+            Action::PipetteMove(right, down) => self.move_pipette((right, down), window, cx),
+            Action::PipetteCopy => return self.copy_color(window, cx),
             Action::PipetteHide => self.close_pipette(),
             Action::InspectorShow => self.over_file = Place::Inspector,
             Action::InspectorHide => (self.over_file, self.inspector) = (Place::Player, None),
@@ -635,50 +858,76 @@ impl PlayerWindow {
             Action::TreeHide => self.tree = None,
             _ => {
                 // The rest is either for the one or for the other. The buttons of the panel work under the tree too.
-                if let Some(player) = self.player().filter(|player| !player.is_still()) {
-                    self.act_on_player(action, player);
-                }
                 if let Some(tree) = &self.tree {
                     let opens_file = self.config.tree_in_open;
                     tree.update(cx, |tree, cx| act_on_tree(action, tree, opens_file, cx));
                 }
+                let player = self.player().filter(|player| !player.is_still())?;
+                return self.act_on_player(action, player);
             }
         }
-        cx.notify();
+        told.map(Told::Text)
     }
 
-    fn act_on_player(&self, action: Action, player: &Player) {
+    fn act_on_player(&self, action: Action, player: &Player) -> Option<Told> {
         let seek = |by: f64| {
+            if by == 0.0 {
+                return None;
+            }
+            let Some(duration) = player.duration() else { return Some("Can’t seek".to_owned()) };
             let position = player.position();
-            let target = (position + by).clamp(0.0, player.duration().unwrap_or(position));
+            let target = (position + by).clamp(0.0, duration);
             // A file that has ended stays ended.
             if target != position {
                 player.seek(target);
             }
+            Some(format!("{} {by:+}s", panel::exact_time(target, Some(duration))))
         };
         let change_volume = |by: f64| {
             // Without the rounding, small errors would keep it from ever being exactly 0.
             let volume = ((player.settings().volume + by) * 1e8).round() / 1e8;
-            player.set_volume(volume.clamp(*VOLUMES.start(), *VOLUMES.end()));
+            let volume = volume.clamp(*VOLUMES.start(), *VOLUMES.end());
+            player.set_volume(volume);
+            format!("Volume {:.0} {:+.0}", volume * 100.0, by * 100.0)
         };
         let change_speed = |by: f64| {
-            player.set_speed((player.settings().speed + by).clamp(*SPEEDS.start(), *SPEEDS.end()));
+            let speed = (player.settings().speed + by).clamp(*SPEEDS.start(), *SPEEDS.end());
+            player.set_speed(speed);
+            format!("x{speed:.2} {by:+.2}")
         };
-        match action {
-            Action::PlayToggle => player.set_playing(!player.is_playing()),
-            Action::FrameForward => player.step(Step::Forward, self.drawn.picture.as_ref()),
-            Action::FrameBackward => player.step(Step::Backward, self.drawn.picture.as_ref()),
-            Action::RepeatToggle => player.set_repeats(!player.settings().repeats),
-            Action::SeekForward => seek(self.config.seek_step),
-            Action::SeekBackward => seek(-self.config.seek_step),
-            Action::SeekForwardSecond => seek(self.config.seek_second_step),
-            Action::SeekBackwardSecond => seek(-self.config.seek_second_step),
+        let step = |step: Step| {
+            // While the file plays, others may have become due since the one that is seen.
+            let seen = if player.is_playing() { self.drawn.picture.clone() } else { player.picture() };
+            player.step(step, seen.as_ref());
+            player.can_step(step).then_some(Told::Position)
+        };
+        let told = match action {
+            Action::PlayToggle => {
+                player.set_playing(!player.is_playing());
+                return Some(Told::Position);
+            }
+            Action::FrameForward => return step(Step::Forward),
+            Action::FrameBackward => return step(Step::Backward),
+            Action::RepeatToggle => {
+                let repeats = !player.settings().repeats;
+                player.set_repeats(repeats);
+                format!("Repeat is {}", if repeats { "ON" } else { "OFF" })
+            }
+            Action::SeekForward => seek(self.config.seek_step)?,
+            Action::SeekBackward => seek(-self.config.seek_step)?,
+            Action::SeekForwardSecond => seek(self.config.seek_second_step)?,
+            Action::SeekBackwardSecond => seek(-self.config.seek_second_step)?,
             Action::SpeedIncrease => change_speed(self.config.speed_step),
             Action::SpeedDecrease => change_speed(-self.config.speed_step),
             Action::VolumeIncrease if player.has_sound() => change_volume(self.config.volume_step),
             Action::VolumeDecrease if player.has_sound() => change_volume(-self.config.volume_step),
-            _ => {}
-        }
+            Action::VolumeReset if player.has_sound() => {
+                player.set_volume(self.config.volume);
+                format!("Volume {:.0}", self.config.volume * 100.0)
+            }
+            _ => return None,
+        };
+        Some(Told::Text(told))
     }
 
     fn show_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -716,7 +965,9 @@ impl PlayerWindow {
         // Asked first: what changes for the last time after this is looked at once more.
         let is_changing = player.is_changing();
         let neighbours = self.neighbours.read(cx).are_there;
-        Drawn { picture: player.picture(), panel: self.panel.read(cx).shown(player, neighbours, window), is_changing }
+        let panel = self.panel.read(cx).shown(player, neighbours, self.message(), window);
+        let (picture, has_pictures) = (player.picture(), player.has_pictures());
+        Drawn { picture, panel, has_pictures, is_changing }
     }
 
     /// Draws the window again only if something in it has changed by itself.
@@ -731,6 +982,7 @@ impl PlayerWindow {
                 (Some(now), Some(drawn)) => Arc::ptr_eq(now, drawn),
                 (now, drawn) => now.is_none() && drawn.is_none(),
             };
+            let is_same = is_same && now.has_pictures == player.drawn.has_pictures;
             // The bitrate moves all the time.
             if !is_same || now.panel != player.drawn.panel || player.strip().is_some() || !now.is_changing {
                 cx.notify();
@@ -746,7 +998,13 @@ impl PlayerWindow {
         let width = window.viewport_size().width.into();
         self.panel.update(cx, |panel, cx| panel.fit(width, self.player(), cx));
         self.drawn = self.look(window, cx);
-        let too_large = self.drawn.picture.as_ref().and_then(|picture| too_large(picture, window));
+        let mut too_large = self.drawn.picture.as_ref().and_then(|picture| too_large(picture, window));
+        if too_large.is_some() && self.player().is_some_and(Player::leave_out_cover) {
+            (self.drawn.picture, self.drawn.has_pictures, too_large) = (None, false, None);
+        }
+        if self.player().is_some() && !self.drawn.has_pictures {
+            self.close_pipette();
+        }
         if let Some(error) = self.player().and_then(Player::failure).or(too_large) {
             self.fail(&error, window, cx);
         }
@@ -763,6 +1021,12 @@ impl PlayerWindow {
             }
             if let Some(strip) = self.strip.as_mut().filter(|_| !player.is_still()) {
                 strip.update(player.bitrate(), cx.background_executor().now());
+            }
+        }
+        if self.osd.as_ref().is_some_and(|osd| osd.is_waiting) {
+            let told = self.position_told();
+            if let (Some(osd), Some((text, is_waiting))) = (&mut self.osd, told) {
+                (osd.text, osd.is_waiting) = (text, is_waiting);
             }
         }
         self.follow_file(window, cx);
@@ -796,17 +1060,20 @@ impl PlayerWindow {
                 window.set_window_cursor_style(CursorStyle::IBeam);
             }
         }
-        if let Some((pipette, cursor)) = self.pipette(window, cx).zip(self.cursor) {
+        if let Some(pipette) = self.pipette(window, cx) {
             window.set_window_cursor_style(CursorStyle::Crosshair);
-            pipette.paint(cursor, colors, window, cx);
+            pipette.paint(colors, window, cx);
+        }
+        if let Some(osd) = &self.osd {
+            osd.paint(above, colors, window, cx);
         }
     }
 }
 
-/// Goes on to the next one of the list, after the last one to the first.
-fn next<'a, T>(list: &'a [T], current: &mut usize) -> &'a T {
+/// Goes on to the next one of the list, after the last one to the first. `None` when there is no other one.
+fn next<'a, T>(list: &'a [T], current: &mut usize) -> Option<&'a T> {
     *current = (*current + 1) % list.len();
-    &list[*current]
+    list.get(*current).filter(|_| list.len() > 1)
 }
 
 fn act_on_tree(action: Action, tree: &mut Tree, in_opens_file: bool, cx: &mut Context<Tree>) {
@@ -838,6 +1105,11 @@ fn act_on_tree(action: Action, tree: &mut Tree, in_opens_file: bool, cx: &mut Co
 /// A point of the window in pixels of the screen.
 fn on_screen(position: Point<Pixels>, window: &Window) -> Point<f64> {
     position.map(|length| f64::from(length) * f64::from(window.scale_factor()))
+}
+
+/// The same point in the units of the window.
+fn in_window(at: Point<f64>, window: &Window) -> Point<Pixels> {
+    at.map(|length| px((length / f64::from(window.scale_factor())) as f32))
 }
 
 /// The card that draws the window, for decoding on it.

@@ -23,7 +23,7 @@ fn expect_selected(app: &mut App, name: &str) {
 // Expected: each does its action.
 #[test]
 fn i__player_is_on_its_default_keys() {
-    let mut app = App::open_with(LONG_AUDIO, usual());
+    let mut app = App::open_with(LONG_AUDIO, bare(usual()));
     app.key("space");
     assert!(!app.is_playing());
     app.key("r");
@@ -49,12 +49,15 @@ fn i__player_is_on_its_default_keys() {
         app.key(key);
         assert_eq!(app.volume(), volume, "{key}");
     }
+    app.keys("k k v");
+    assert_eq!(app.volume(), 100.0);
     app.key("m");
     assert!(app.settings().is_muted);
     for mode in [Mode::Always, Mode::Hover, Mode::Toggle] {
         app.key("p");
         assert_eq!(app.panel_mode(), mode);
     }
+    // The mode before has left it hidden.
     for is_there in [true, false] {
         app.key("o");
         assert_eq!(app.read(|player, cx| player.panel().read(cx).is_visible()), is_there);
@@ -74,20 +77,21 @@ fn i__player_is_on_its_default_keys() {
         assert_eq!(app.place(), Place::Player);
     }
 
-    let mut app = App::open_with(NUMBERED, usual());
+    let mut app = App::open_with(NUMBERED, bare(usual()));
     app.key("space");
     for (key, number) in [(".", 1), (".", 2), (",", 1)] {
         app.key(key);
         assert_eq!(app.shot().number(HEIGHT), number, "{key}");
     }
-    for hide in ["c", "escape"] {
+    app.move_to((300.0, 300.0));
+    for hide in ["c", "escape", "enter"] {
         app.key("c");
         assert_eq!(app.place(), Place::Pipette);
         app.key(hide);
         assert_eq!(app.place(), Place::Player);
     }
 
-    let mut app = App::open_with("formats/png.png", usual());
+    let mut app = App::open_with("formats/png.png", bare(usual()));
     // The colors of the first two squares of a checkerboard.
     let dark = ([0x5c; 3], [0x4a; 3]);
     for background in [dark, ([0xd0; 3], WHITE), (BLACK, BLACK), (WHITE, WHITE), dark] {
@@ -423,7 +427,7 @@ fn i__binding_of_place_goes_before_all() {
 // always works.
 #[test]
 fn i__action_without_use_does_nothing() {
-    let (volume, seeking) = (["k", "j"], ["l", "h", "lshift+l", "lshift+h"]);
+    let (volume, seeking) = (["k", "v", "j"], ["l", "h", "lshift+l", "lshift+h"]);
     let (steps, others) = ([".", ","], ["space", "r", "lshift+k", "lshift+j"]);
     let everything = [&volume[..], &seeking, &steps, &others].concat();
     for (name, useless) in [
@@ -446,7 +450,8 @@ fn i__action_without_use_does_nothing() {
     }
 }
 
-// Given: each kind of default key pressed and then held for three repeats more.
+// Given: each kind of default key pressed and then held: the system repeats it three times at once, and there is time for
+// two repeats more at the default rate.
 // Expected: seeking, frame steps, volume, speed, moving through the file tree, typing and the actions of `line` go four
 // times, everything else once.
 #[test]
@@ -455,6 +460,7 @@ fn i__held_key_repeats_only_some_actions() {
         let places: Vec<&str> = places.split('+').collect();
         places.iter().for_each(|place| app.hold(place));
         (0..3).for_each(|_| app.hold(places[places.len() - 1]));
+        app.wait(0.62);
         places.iter().for_each(|place| app.let_go(place));
     };
     let mut app = App::open(LONG_AUDIO);
@@ -479,6 +485,20 @@ fn i__held_key_repeats_only_some_actions() {
         assert_eq!(app.shot().number(PANEL), number, "{key}");
     }
 
+    // Of this image a pixel is as large as one of the screen.
+    let folder = Folder::new();
+    image::RgbImage::from_fn(2560, 1360, |x, _| image::Rgb([(x / 256) as u8, (x % 256) as u8, 0]))
+        .save(folder.path("a.png"))
+        .unwrap();
+    let mut app = Setup::new(launch_in(&folder.path(""), "a.png")).config(always()).start();
+    app.move_to((300.0, 300.0));
+    for (key, color) in [("l", "025C00"), ("h", "025400")] {
+        app.key("c");
+        hold(&mut app, key);
+        app.key("enter");
+        assert_eq!(app.clipboard().as_deref(), Some(color), "{key}");
+    }
+
     let mut app = App::open("formats/svg.svg");
     hold(&mut app, "b");
     // The second background, a square of one of its colors.
@@ -498,12 +518,10 @@ fn i__held_key_repeats_only_some_actions() {
     };
     for (into, out) in [("right", "left"), ("l", "h")] {
         app.hold(into);
-        for path in ["1", "1/1", "1/1/1"] {
-            first(&mut app, path);
-            app.hold(into);
-        }
+        first(&mut app, "1");
+        app.wait(0.5);
+        ["1/1", "1/1/1", "1/1/1/1"].iter().for_each(|path| first(&mut app, path));
         app.let_go(into);
-        first(&mut app, "1/1/1/1");
         hold(&mut app, out);
         assert_eq!(app.folder().components().count(), folder.path("").components().count());
         first(&mut app, "");
@@ -532,6 +550,194 @@ fn i__held_key_repeats_only_some_actions() {
     for has_tree in [false, true] {
         hold(&mut app, "tab");
         assert_eq!(app.has_tree(), has_tree);
+    }
+}
+
+// Given: a held key of seeking, of the volume and of the frames, repeated by the system 25 times a second, with rates
+// below and above that; a video whose window is not drawn between two steps.
+// Expected: after the press and the first repeat of the system the action is done as many times a second as the config
+// says. The system still decides when it begins.
+#[test]
+fn i__held_key_repeats_at_rate_of_config() {
+    /// Holds it for so many tenths of a second after the first repeat.
+    fn hold(app: &mut App, key: &str, tenths: usize) {
+        app.hold_long(key);
+        for _ in 0..tenths {
+            app.wait(0.04);
+            app.hold(key);
+            app.wait(0.04);
+            app.hold(key);
+            app.wait(0.02);
+        }
+        app.let_go(key);
+    }
+    for rate in [1, 7, 20, 25, 60, 100] {
+        let list = format!(r#"{{ "repeatRate": {rate} }}, {{ "seekStep": 100 }}, {{ "volumeStep": 1 }}"#);
+        let mut app = App::open_with(LONG_AUDIO, bare(behaviour(&list)));
+        app.key("space");
+        hold(&mut app, "l", 10);
+        // A step more or less, by when the last one falls due.
+        assert_near(app.position(), f64::from(rate + 2) * 0.1, 0.101);
+        hold(&mut app, "k", 10);
+        assert_near(app.volume(), f64::from(rate + 102), 1.0);
+
+        let mut app = App::open_with(NUMBERED, bare(behaviour(&list)));
+        app.key("space");
+        hold(&mut app, ".", 5);
+        assert_near(app.shot().number(HEIGHT) as f64, f64::from(rate) * 0.5 + 2.0, 1.0);
+    }
+
+    let mut app = App::open_with(NUMBERED, bare(usual()));
+    app.key("space");
+    app.hold(".");
+    app.wait(0.49);
+    assert_eq!(app.shot().number(HEIGHT), 1);
+    app.let_go(".");
+    // A step that waits for its picture leaves out the next one, so they are all decoded before.
+    for key in [".", ".", ".", ",", ",", ","] {
+        app.key(key);
+        app.settle();
+    }
+    app.tap_at_once(".", 3);
+    assert_eq!(app.shot().number(HEIGHT), 4);
+}
+
+// Given: a letter held in the filter, which the system repeats four times in half a second; the config with the highest
+// rate.
+// Expected: it is typed as often as the system tells.
+#[test]
+fn i__typing_repeats_at_rate_of_system() {
+    let config = bare(behaviour(r#"{ "repeatRate": 100 }"#));
+    let mut app = Setup::new(launch_in(&media(""), MISSING)).config(config).start();
+    app.keys("tab f");
+    app.hold("a");
+    for _ in 0..4 {
+        app.wait(0.1);
+        app.hold("a");
+    }
+    app.wait(0.1);
+    app.let_go("a");
+    assert_eq!(app.line(), "aaaaa|");
+}
+
+// Given: a key of seeking that is held and repeats; then it is released, the file tree is shown, or the window
+// loses the keyboard. Then shift pressed while the key is held.
+// Expected: nothing repeats from then on. With shift it goes on by the other step.
+#[test]
+fn i__repeating_ends_with_key() {
+    use gpui_platform_linux::RawKey;
+    let ends: [fn(&mut App); 3] =
+        [|app| app.let_go("l"), |app| app.hold("tab"), |app| app.raw_key(RawKey::Focused(Vec::new()))];
+    let start = || {
+        let mut app = App::open(LONG_AUDIO);
+        app.key("space");
+        app.hold_long("l");
+        app.wait(0.12);
+        assert_near(app.position(), 12.0, 0.01);
+        app
+    };
+    for end in ends {
+        let mut app = start();
+        end(&mut app);
+        app.wait(0.5);
+        assert_near(app.position(), 12.0, 0.01);
+    }
+    let mut app = start();
+    app.hold("lshift");
+    app.wait(0.06);
+    assert_near(app.position(), 22.0, 0.01);
+}
+
+// Given: two keys held at the same time, pressed together or one after the other, one of them released before or after
+// it repeats, while the system repeats only the last one: up and left with the pipette, seeking and the volume.
+// Expected: each does what it does alone, and the other goes on when one is released. The panel and the OSD tell of the
+// one that was pressed last, and of the other after it is released.
+#[test]
+fn i__held_keys_repeat_together() {
+    let folder = Folder::new();
+    image::RgbImage::from_fn(2560, 1360, |x, y| image::Rgb([(x / 256 * 16 + y / 256) as u8, x as u8, y as u8]))
+        .save(folder.path("a.png"))
+        .unwrap();
+    // How long both are held and then only the first, and how far each has come.
+    for (first, second, both, one, ways) in [
+        ("k", "h", 0.56, 0.0, (3, 3)),
+        ("up", "left", 0.56, 0.1, (3, 5)),
+        ("left", "up", 0.1, 0.46, (3, 1)),
+        ("h", "k", 0.3, 0.0, (1, 1)),
+    ] {
+        let mut app = Setup::new(launch_in(&folder.path(""), "a.png")).config(always()).start();
+        app.move_to((300.0, 300.0));
+        app.key("c");
+        app.hold(first);
+        app.hold(second);
+        app.wait(both / 2.0);
+        app.hold(second);
+        app.wait(both / 2.0);
+        app.let_go(second);
+        app.wait(one);
+        app.let_go(first);
+        app.wait(1.0);
+        app.key("enter");
+        let (x, y) = (600 - ways.0, 600 - ways.1);
+        let expected = format!("{:02X}{:02X}{:02X}", x / 256 * 16 + y / 256, x % 256, y % 256);
+        assert_eq!(app.clipboard(), Some(expected), "{first} and {second}");
+    }
+
+    let mut app = App::open_with(LONG_AUDIO, usual());
+    app.key("space");
+    app.hold("l");
+    app.wait(0.2);
+    app.hold("k");
+    for _ in 0..70 {
+        app.wait(0.01);
+        assert_eq!(app.message().as_deref(), Some("k: player.volumeIncrease"));
+        assert!(app.osd().unwrap().starts_with("Volume"));
+    }
+    // One has repeated for 0.4 seconds, the other for 0.2.
+    assert_near(app.position(), 30.0, 3.01);
+    assert_near(app.volume(), 112.0, 2.01);
+    app.let_go("k");
+    app.wait(0.06);
+    assert_eq!(app.message().as_deref(), Some("l: player.seekForward"));
+    assert!(app.osd().unwrap().ends_with("+3s"));
+}
+
+// Given: a key held in a system where keys repeat after another time, or not at all.
+// Expected: the first repeat comes after that time, or never.
+#[test]
+fn i__first_repeat_comes_when_system_says() {
+    for (delay, before, after) in [(Some(200), 3.0, 6.0), (Some(900), 3.0, 6.0), (None, 3.0, 3.0)] {
+        let mut app = App::open(LONG_AUDIO);
+        app.key("space");
+        app.raw_key(gpui_platform_linux::RawKey::Delay(delay.map(std::time::Duration::from_millis)));
+        app.hold("l");
+        app.wait(delay.unwrap_or(2000) as f64 / 1000.0 - 0.01);
+        assert_near(app.position(), before, 0.01);
+        app.wait(0.02);
+        assert_near(app.position(), after, 0.01);
+    }
+}
+
+// Given: the volume changed by keys and by the slider, with sound and muted, with the default config and another volume
+// in it; a video without sound.
+// Expected: the key brings back the volume of the config and leaves the sound muted or not.
+#[test]
+fn i__reset_volume_is_that_of_config() {
+    for (list, expected) in [("", 100.0), (r#"{ "defaultVolume": 35 }"#, 35.0), (r#"{ "defaultVolume": 0 }"#, 0.0)] {
+        for is_muted in [false, true] {
+            let mut app = App::open_with(LONG_AUDIO, behaviour(list));
+            if is_muted {
+                app.key("m");
+            }
+            for keys in ["k k k v", "j v", "v"] {
+                app.keys(keys);
+                assert_eq!((app.volume(), app.settings().is_muted), (expected, is_muted), "{list} {keys}");
+            }
+            app.click((900.0, PANEL + 32.0));
+            assert_ne!(app.volume(), expected);
+            app.key("v");
+            assert_eq!(app.volume(), expected);
+        }
     }
 }
 

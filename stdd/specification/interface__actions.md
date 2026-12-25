@@ -35,12 +35,19 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `player.speedDecrease` | lowers the speed by `speedStep` | `shift+j` `shift+down` |
 | `player.volumeIncrease` | raises the volume by `volumeStep` | `k` `up` |
 | `player.volumeDecrease` | lowers the volume by `volumeStep` | `j` `down` |
+| `player.volumeReset` | sets the volume to `defaultVolume` | `v` |
 | `player.backgroundCycle` | switches to the next background, after the last one to the first | `b` |
 | `player.pipetteShow` | shows the pipette | `c` |
 | `player.inspectorShow` | shows the inspector | `i` |
 | `player.bitrateGraphToggle` | shows or hides the bitrate | `g` |
 | `player.panelToggle` | shows or hides the panel in its `toggle` mode | `o` |
 | `player.quit` | quits the player | `q` |
+| `pipette.left` | moves the pipette one pixel to the left | `h` `left` |
+| `pipette.down` | moves the pipette one pixel down | `j` `down` |
+| `pipette.up` | moves the pipette one pixel up | `k` `up` |
+| `pipette.right` | moves the pipette one pixel to the right | `l` `right` |
+| `pipette.copy` | copies the color and closes the pipette | `enter` |
+| `pipette.playToggle` | plays or pauses, the pipette stays where it is | `space` |
 | `pipette.pipetteHide` | closes the pipette without copying | `c` `escape` |
 | `inspector.inspectorHide` | hides the inspector | `i` `escape` |
 | `tree.treeHide` | hides the file tree | `tab` `escape` |
@@ -101,9 +108,13 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | In `rename` and `filter` every key that is not of an action there types | tests/interface__actions.rs i__keys_type_into_filter_and_name - presses every key there | OK |
 | When a combination is bound both in `all` and in the place that has the keyboard, the action of that place works | tests/interface__actions.rs i__binding_of_place_goes_before_all - bound in both | OK |
 | `all.volumeMute` works also while no file is open or the open one has no sound; the next file opens muted then | tests/interface__actions.rs i__sound_is_muted_everywhere - mutes in every place | OK |
+| `player.volumeReset` leaves muted sound muted | tests/interface__actions.rs i__reset_volume_is_that_of_config - with and without sound | OK |
 | With `seekStep` or `seekSecondStep` set to 0 the actions that have this step do nothing | tests/interface__actions.rs i__steps_are_those_of_config - both set to 0 | OK |
 | An action that the open file has no use for does nothing | tests/interface__actions.rs i__action_without_use_does_nothing - files of each kind | OK |
-| Holding a key repeats seeking, frame steps, volume, speed, moving through the file tree, typing and the actions of `line`; the other actions work once per press | tests/interface__actions.rs i__held_key_repeats_only_some_actions - holds the keys | OK |
+| Holding a key repeats seeking, frame steps, volume, speed, moving the pipette and through the file tree, typing and the actions of `line`; the other actions work once per press | tests/interface__actions.rs i__held_key_repeats_only_some_actions - holds the keys | OK |
+| A held key does its action `repeatRate` times a second, however often the system repeats it; the pause before the first repeat and typing are those of the system | tests/interface__actions.rs i__held_key_repeats_at_rate_of_config - rates below and above that of the system<br>tests/interface__actions.rs i__typing_repeats_at_rate_of_system - holds a letter<br>tests/interface__actions.rs i__first_repeat_comes_when_system_says - several pauses and none | OK |
+| Several held keys repeat at the same time, each for itself; the panel and the OSD tell only of the last pressed one | tests/interface__actions.rs i__held_keys_repeat_together - moves the pipette both ways, seeks and changes the volume | OK |
+| The repeating ends when the key is released, something else gets the keyboard or the window loses it | tests/interface__actions.rs i__repeating_ends_with_key - ends it in each way | OK |
 | With `clear` set to `false`, a listed action has the listed keys instead of its default ones, and the other actions keep theirs, except the keys that are listed | tests/interface__actions.rs i__listed_bindings_are_added_to_default_ones - a list of bindings | OK |
 | With `clear` set to `true`, only the listed bindings work | tests/interface__actions.rs i__clear_leaves_only_listed_bindings - the same list | OK |
 | An action bound to `null` has no keys | tests/interface__actions.rs i__action_bound_to_null_has_no_keys - one bound to null | OK |

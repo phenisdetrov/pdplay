@@ -1,7 +1,9 @@
 use crate::{app::*, support::*};
 use gpui::MouseButton::Middle;
 use image::{DynamicImage, Frame, GrayAlphaImage, LumaA, Rgb, RgbImage, Rgba, RgbaImage, codecs::gif::GifEncoder};
-use pdplay::actions::Place;
+use pdplay::{actions::Place, config::Config};
+use pdplay_engine::file::{Cover, Opened};
+use std::sync::{Arc, Mutex};
 
 const VIDEO: &str = "video_with_sound.mp4";
 const IMAGE: &str = "image.png";
@@ -454,6 +456,180 @@ fn i__click_copies_color_and_closes_pipette() {
     assert!(app.is_playing());
 }
 
+/// An image in which the color of a pixel is its number.
+fn numbered(folder: &Folder, (width, height): (u32, u32)) -> pdplay::launch::Launch {
+    let color = |number: u32| Rgb([(number >> 16) as u8, (number >> 8) as u8, number as u8]);
+    RgbImage::from_fn(width, height, |x, y| color(y * width + x)).save(folder.path("numbered.png")).unwrap();
+    launch_in(&folder.path(""), "numbered.png")
+}
+
+/// The pixel of such an image whose color was copied.
+fn copied_pixel(app: &mut App, width: u32) -> (i32, i32) {
+    let number = u32::from_str_radix(&app.clipboard().unwrap(), 16).unwrap();
+    ((number % width) as i32, (number / width) as i32)
+}
+
+// Given: images in which every pixel has another color, larger and smaller than their place, zoomed in and moved; keys
+// that go in every direction, and a click in the end.
+// Expected: each press goes to the next pixel of the file, also where many of them share one of the screen. The next
+// time the pipette begins under the cursor again.
+#[test]
+fn i__keys_move_pipette_by_pixels() {
+    let folder = Folder::new();
+    for size in [(3000, 1700), (400, 300), (23, 17)] {
+        for (zoom, is_moved) in [(0.0, false), (4.0, false), (14.0, true)] {
+            let mut app = Setup::new(numbered(&folder, size)).start();
+            let cursor = (590.3, 320.0);
+            app.move_to(cursor);
+            app.turn_wheel(zoom);
+            if is_moved {
+                app.press(Middle);
+                app.move_to((620.0, 340.0));
+                app.release(Middle);
+                app.move_to(cursor);
+            }
+            app.keys("c enter");
+            let start = copied_pixel(&mut app, size.0);
+            for (keys, right, down) in [
+                ("l", 1, 0),
+                ("right right l", 3, 0),
+                ("h left", -2, 0),
+                ("k", 0, -1),
+                ("j down l up", 1, 1),
+                ("j h k l", 0, 0),
+            ] {
+                app.keys(&format!("c {keys} enter"));
+                let expected = (start.0 + right, start.1 + down);
+                assert_eq!(copied_pixel(&mut app, size.0), expected, "{keys} in {size:?}, {zoom} steps");
+            }
+            app.keys("c l l");
+            app.click(cursor);
+            assert_eq!((copied_pixel(&mut app, size.0), app.place()), ((start.0 + 2, start.1), Place::Player));
+        }
+    }
+}
+
+// Given: a small image that fills its place, then zoomed in until every edge of it is outside of the window; the panel
+// under it and over it; more presses in each direction than there are pixels. The cursor beside the picture.
+// Expected: the pipette goes to the last pixel that is seen and stays there; another direction goes on from it. Beside
+// the picture the keys do nothing.
+#[test]
+fn i__pipette_stops_where_picture_ends() {
+    let folder = Folder::new();
+    let toggle = || Config { panel_active_on_startup: true, ..bare(usual()) };
+    let presses = |app: &mut App, key: &str| (0..30).for_each(|_| app.key(key));
+    // In the last case a pixel is 50 x 50 of the window, and the middle of the picture is that of its place.
+    for (config, size, zoom, ends) in [
+        (always(), (23, 17), 0.0, [0, 22, 0, 16]),
+        (toggle(), (23, 17), 0.0, [0, 22, 0, 15]),
+        (always(), (60, 40), 30.0, [17, 42, 13, 26]),
+    ] {
+        let mut app = Setup::new(numbered(&folder, size)).config(config).start();
+        app.move_to((640.0, 340.0));
+        app.turn_wheel(zoom);
+        for (index, (key, back)) in [("h", "l"), ("l", "h"), ("k", "j"), ("j", "k")].into_iter().enumerate() {
+            app.key("c");
+            presses(&mut app, key);
+            assert!(app.has_cross());
+            app.key("enter");
+            let end = copied_pixel(&mut app, size.0);
+            assert_eq!([end.0, end.0, end.1, end.1][index], ends[index], "{key} after {zoom} steps");
+            app.key("c");
+            presses(&mut app, key);
+            app.keys(&format!("{back} enter"));
+            let next = copied_pixel(&mut app, size.0);
+            assert_eq!((next.0 - end.0).abs() + (next.1 - end.1).abs(), 1, "{back} after {zoom} steps");
+        }
+    }
+    let mut app = App::open(IMAGE);
+    app.move_to((60.0, 300.0));
+    app.set_clipboard("other");
+    app.keys("c l j enter");
+    assert_eq!((app.place(), app.clipboard().as_deref()), (Place::Pipette, Some("other")));
+    assert!(!app.has_cross());
+}
+
+// Given: an image as large as its place and a drawing; the pipette moved by the keys, then the mouse moved by a pixel;
+// the same with another file opened in between.
+// Expected: after a key the cursor is gone and the cross of the mockup is on the pixel, with the box next to it. After
+// the mouse, or in another file, there is only the cursor, and the box is next to that.
+#[test]
+fn i__cross_is_drawn_until_mouse_moves() {
+    let folder = Folder::new();
+    // Dark, so that the white of the cross is not that of the picture.
+    RgbImage::from_pixel(2560, 1360, Rgb([40; 3])).save(folder.path("dark.png")).unwrap();
+    let has_drawn_cross = |shot: &Shot, (x, y): (f32, f32)| {
+        let arms = [(0.0, -7.5), (0.0, 7.5), (-7.5, 0.0), (7.5, 0.0)];
+        arms.iter().all(|(right, down)| shot.at((x + right, y + down)) == WHITE)
+            && arms.iter().all(|(right, down)| {
+                shot.at((x + right + down.signum() * 1.5, y + down + right.signum() * 1.5)) == BLACK
+            })
+    };
+    for path in [folder.path("dark.png"), media("formats/svg.svg")] {
+        let mut app = App::open(path.to_str().unwrap());
+        let cursor = (500.0, 300.0);
+        app.move_to(cursor);
+        app.key("c");
+        assert!(app.has_cursor() && has_box(&app.shot(), cursor) && !has_drawn_cross(&app.shot(), cursor));
+        (0..40).for_each(|_| app.key("l"));
+        (0..20).for_each(|_| app.key("k"));
+        // A pixel is half as large in the window.
+        let moved = (520.25, 290.25);
+        let shot = app.shot();
+        assert!(has_box(&shot, moved) && has_drawn_cross(&shot, moved), "{path:?}");
+        assert!(!has_box(&shot, cursor) && !app.has_cursor());
+        let next = (500.5, 300.0);
+        app.move_to(next);
+        let shot = app.shot();
+        assert!(has_box(&shot, next) && !has_drawn_cross(&shot, next) && !has_drawn_cross(&shot, moved));
+        assert!(app.has_cursor() && app.has_cross());
+        app.keys("l l");
+        app.drop_files(next, &[folder.path("dark.png")]);
+        let shot = app.shot();
+        assert!(has_box(&shot, next) && !has_drawn_cross(&shot, next));
+    }
+}
+
+// Given: the pipette over an image, its key at once and after moving it; then the key again.
+// Expected: it copies the color that the box shows and closes the pipette. After that the key does nothing.
+#[test]
+fn i__key_copies_color_and_closes_pipette() {
+    let folder = Folder::new();
+    let mut app = Setup::new(speckles(&folder, 400, 300)).start();
+    let cursor = (500.0, 300.0);
+    app.move_to(cursor);
+    for keys in ["c", "c l l j"] {
+        app.keys(keys);
+        let shown = app.window(|player, window, cx| player.pipette(window, cx).unwrap().text());
+        app.set_clipboard("");
+        app.key("enter");
+        assert_eq!(app.clipboard(), Some(shown), "{keys}");
+        assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
+        app.set_clipboard("other");
+        app.key("enter");
+        assert_eq!(app.clipboard().unwrap(), "other");
+    }
+}
+
+// Given: the pipette over a playing video, under the cursor and moved by keys; the key that plays and pauses.
+// Expected: the video pauses and plays on, and the OSD tells the time. The pipette stays on its pixel.
+#[test]
+fn i__file_is_paused_under_pipette() {
+    let mut app = App::open_with(VIDEO, usual());
+    app.move_to((500.0, 300.0));
+    for keys in ["c", "l l k"] {
+        app.keys(keys);
+        let place = |app: &mut App| app.window(|player, window, cx| player.pipette(window, cx).unwrap().at);
+        let before = place(&mut app);
+        for is_playing in [false, true] {
+            app.key("space");
+            assert_eq!((app.is_playing(), app.place()), (is_playing, Place::Pipette), "{keys}");
+            assert!(app.osd().unwrap().starts_with("0:00."));
+            assert_eq!(place(&mut app), before);
+        }
+    }
+}
+
 // Given: the pipette, closed by each of its default keys and shown again, and its key held.
 // Expected: it closes, and the clipboard stays as it was. Held, the key works once.
 #[test]
@@ -492,5 +668,59 @@ fn i__pipette_stays_for_next_file() {
     assert_eq!(app.clipboard(), Some(hex(&sample(&shot, cursor))));
     app.key("c");
     app.drop_files(cursor, &[media("audio.flac")]);
+    assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
+}
+
+// Given: the pipette over a video; a sound with an opaque cover dropped on the window, one with a transparent cover,
+// and one whose cover turns out to be damaged after a while.
+// Expected: over the first two the box is still there and a click copies the color of the cover, with eight digits when
+// it has an alpha channel. The third closes the pipette, though nothing else in the window changes, and it does not
+// come back with the next video.
+#[test]
+fn i__pipette_works_over_cover() {
+    let folder = Folder::new();
+    let save = |name: &str, color: [u8; 4], is_opaque: bool| {
+        let image = DynamicImage::from(RgbaImage::from_pixel(SMALL.0, SMALL.1, Rgba(color)));
+        let image = if is_opaque { image.to_rgb8().into() } else { image };
+        image.save(folder.path("image.png")).unwrap();
+        let image = std::fs::read(folder.path("image.png")).unwrap();
+        folder.write(name, sound_with_covers(&[(3, &image)]))
+    };
+    let mut app = App::open(VIDEO);
+    let cursor = (640.0, 300.0);
+    for (file, expected) in
+        [(save("a.mp3", [1, 2, 3, 255], true), "010203"), (save("b.mp3", [1, 2, 3, 128], false), "01020380")]
+    {
+        app.move_to(cursor);
+        app.key("c");
+        app.drop_files(cursor, &[file]);
+        app.wait_until(|app| app.has_cross());
+        assert_eq!(app.place(), Place::Pipette);
+        assert!(has_box(&app.shot(), cursor));
+        app.click(cursor);
+        assert_eq!(app.clipboard().as_deref(), Some(expected));
+        assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
+    }
+    let gate = Arc::new(Mutex::new(()));
+    let (held, waits) = (gate.lock().unwrap(), gate.clone());
+    let late = move |opened: Opened| {
+        let waits = waits.clone();
+        let fail = move || {
+            drop(waits.lock().unwrap());
+            None
+        };
+        Opened { cover: opened.cover.map(|_| Box::new(fail) as Cover), ..opened }
+    };
+    let mut app = Setup::of(VIDEO).config(hover()).change(late).start();
+    app.move_to(cursor);
+    app.key("c");
+    app.drop_files(cursor, &[folder.path("a.mp3")]);
+    app.wait(0.3);
+    assert_eq!((app.place(), app.has_cross()), (Place::Pipette, false));
+    drop(held);
+    app.wait_until(|app| app.player(|player| !player.has_pictures()));
+    app.wait(0.02);
+    assert!(app.is_playing() && app.place() == Place::Player);
+    app.drop_files(cursor, &[media(VIDEO)]);
     assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
 }

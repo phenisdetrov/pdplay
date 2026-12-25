@@ -68,6 +68,12 @@ impl App {
         self.raw_key(key);
     }
 
+    /// Until it has repeated for the first time.
+    pub fn hold_long(&mut self, place: &str) {
+        self.hold(place);
+        self.wait(0.5);
+    }
+
     pub fn hold_at_once(&mut self, place: &str) {
         let key = self.pressed(place);
         self.raw_key_at_once(key);
@@ -84,6 +90,17 @@ impl App {
     pub fn key(&mut self, places: &str) {
         places.split('+').for_each(|place| self.hold(place));
         places.split('+').rev().for_each(|place| self.let_go(place));
+    }
+
+    /// Presses and releases the key at this place so many times before the window is drawn again.
+    pub fn tap_at_once(&mut self, place: &str, times: usize) {
+        let mut keys = Vec::new();
+        for _ in 0..times {
+            keys.push(self.pressed(place));
+            self.signs.update_key(code(place), KeyDirection::Up);
+            keys.push(RawKey::Released(code(place)));
+        }
+        self.window(|player, window, cx| keys.into_iter().for_each(|key| player.key(key, window, cx)));
     }
 
     /// The same without waiting for the file.
