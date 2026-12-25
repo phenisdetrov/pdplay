@@ -1482,6 +1482,10 @@ struct SurfaceParams {
     background_origin: vec2<f32>,
     // Two rows: from a place in the shown picture to the one in the planes, from the middle.
     to_stored: vec4<f32>,
+    // Where the part of the shown picture begins that fills the bounds, and its size.
+    part: vec4<f32>,
+    // 1: the picture is drawn smaller than it is, and a pixel gets the mean of four places in it.
+    is_smoothed: u32,
 }
 
 @group(1) @binding(0) var<uniform> surface_locals: SurfaceParams;
@@ -1503,8 +1507,9 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
     var out = SurfaceVarying();
     let clipped = clip_to_mask(unit_vertex, surface_locals.bounds, surface_locals.content_mask);
     out.position = to_device_position_impl(clipped.position);
-    // The whole texture is copied, so sample at the vertex's position within the unclipped bounds.
-    let shown = clipped.unit_vertex - 0.5;
+    // The part fills the unclipped bounds, so sample at the vertex's position within those.
+    let part = surface_locals.part;
+    let shown = part.xy + clipped.unit_vertex * part.zw - 0.5;
     let to_stored = surface_locals.to_stored;
     out.texture_position = vec2<f32>(dot(to_stored.xy, shown), dot(to_stored.zw, shown)) + 0.5;
     return out;
@@ -1547,21 +1552,37 @@ fn surface_multiplied(position: vec2<f32>) -> vec4<f32> {
     return sum;
 }
 
+// Colors multiplied by alpha, and alpha, in every kind of picture.
+fn surface_shown(position: vec2<f32>) -> vec4<f32> {
+    if (surface_locals.alpha_mode == 0u) {
+        return vec4<f32>(surface_color(position), 1.0);
+    }
+    if (surface_locals.alpha_mode == 1u) {
+        return vec4<f32>(surface_color(position), surface_alpha(position));
+    }
+    return surface_multiplied(position);
+}
+
 @fragment
 fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
-    if (surface_locals.alpha_mode == 0u) {
-        return vec4<f32>(surface_color(input.texture_position), 1.0);
-    }
+    let right = dpdx(input.texture_position) * 0.25;
+    let down = dpdy(input.texture_position) * 0.25;
     if (surface_locals.alpha_mode >= 3u) {
         let alpha = surface_alpha(input.texture_position);
         let divisor = select(1.0, alpha, surface_locals.alpha_mode == 3u && alpha > 0.0);
         return vec4<f32>(min(surface_color(input.texture_position) / divisor, vec3<f32>(1.0)), alpha);
     }
     var color: vec4<f32>;
-    if (surface_locals.alpha_mode == 1u) {
-        color = vec4<f32>(surface_color(input.texture_position), surface_alpha(input.texture_position));
+    if (surface_locals.is_smoothed == 1u) {
+        color = 0.25 * (surface_shown(input.texture_position - right - down)
+            + surface_shown(input.texture_position + right - down)
+            + surface_shown(input.texture_position - right + down)
+            + surface_shown(input.texture_position + right + down));
     } else {
-        color = surface_multiplied(input.texture_position);
+        color = surface_shown(input.texture_position);
+    }
+    if (surface_locals.alpha_mode == 0u) {
+        return color;
     }
     let square = floor((input.position.xy - surface_locals.background_origin) / surface_locals.square);
     let is_second = (i32(square.x) + i32(square.y)) % 2 != 0;

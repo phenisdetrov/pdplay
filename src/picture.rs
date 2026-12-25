@@ -6,12 +6,13 @@
 use crate::theme::{Color, parse_color};
 use gpui::*;
 use pdplay_engine::{
-    error::Error,
     ffmpeg::CardPicture,
     picture::{Content, Drawing, Picture, Pixels as Samples, Plane},
+    turn::Matrix,
 };
 use std::{
     any::Any,
+    cell::Cell,
     sync::{Arc, OnceLock},
 };
 
@@ -73,6 +74,21 @@ struct Drag {
     has_moved: bool,
 }
 
+/// GPUI keeps the pixels of each stream on the graphics card while it is drawn: a picture that is drawn as a whole, what
+/// the pipette looks at, and each part of a giant one, by its copy, row and column.
+const WHOLE: u64 = 0;
+const LOOK: u64 = 1;
+const PARTS: u64 = 1 << 63;
+
+/// All of a frame.
+const WHOLE_PART: Bounds<f32> = Bounds { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 1.0, height: 1.0 } };
+
+/// How many pixels a part of a giant picture has in each direction.
+const PART: u32 = 1024;
+/// How many pixels around a part the graphics card gets too, to blend those at its edge as in the whole. As many as a
+/// color may belong to.
+const AROUND: u32 = 4;
+
 /// A picture that is ready to be shown.
 struct Frame {
     /// As the engine gave it.
@@ -80,6 +96,8 @@ struct Frame {
     /// As GPUI takes it. Of a drawing this is a part, drawn for some size.
     frame: Arc<VideoFrame>,
     drawn: Option<Drawn>,
+    /// Whether it is given to the graphics card in parts, and never as a whole.
+    is_giant: bool,
 }
 
 struct Drawn {
@@ -98,16 +116,27 @@ pub struct PictureView {
     drawing: Option<(Arc<Picture>, Task<()>)>,
     /// How many frames GPUI was given.
     count: u64,
+    /// How many parts of giant pictures the pipette has looked at.
+    looks: Cell<u64>,
 }
 
 impl PictureView {
     pub fn new(background: Background) -> Self {
-        Self { background, given: None, zoom: None, drag: None, frame: None, drawing: None, count: 0 }
+        Self {
+            background,
+            given: None,
+            zoom: None,
+            drag: None,
+            frame: None,
+            drawing: None,
+            count: 0,
+            looks: Cell::new(0),
+        }
     }
 
     /// Another file is shown from now on.
     pub fn start_anew(&mut self) {
-        *self = Self { count: self.count, ..Self::new(self.background) };
+        *self = Self { count: self.count, looks: self.looks.clone(), ..Self::new(self.background) };
     }
 
     // ---- where it is
@@ -178,7 +207,11 @@ impl PictureView {
         }
         self.given = Some((size(width, height), place));
         match &picture.content {
-            Content::Pixels(pixels) if !self.has(picture) => self.set_frame(picture.clone(), picture, pixels, None),
+            Content::Pixels(pixels) if !self.has(picture) => {
+                let is_too_large =
+                    largest_side(window).is_some_and(|largest| picture.width.max(picture.height) > largest);
+                self.set_frame(picture.clone(), picture, pixels, None, is_too_large || picture.is_giant());
+            }
             Content::Pixels(_) => {}
             Content::Drawing(drawing) => self.draw(picture, drawing, window, cx),
         }
@@ -189,9 +222,17 @@ impl PictureView {
     }
 
     /// `shown` is the picture itself or how it was drawn.
-    fn set_frame(&mut self, picture: Arc<Picture>, shown: &Picture, pixels: &Samples, drawn: Option<Drawn>) {
+    fn set_frame(
+        &mut self,
+        picture: Arc<Picture>,
+        shown: &Picture,
+        pixels: &Samples,
+        drawn: Option<Drawn>,
+        is_giant: bool,
+    ) {
         self.count += 1;
-        self.frame = Some(Frame { picture, frame: Arc::new(convert(shown, pixels, self.count)), drawn });
+        let frame = Arc::new(convert(shown, pixels, (WHOLE, self.count), false));
+        self.frame = Some(Frame { picture, frame, drawn, is_giant });
     }
 
     /// Draws what is seen of a drawing, unless that is drawn already. Until it is ready, what was drawn before stays.
@@ -224,7 +265,7 @@ impl PictureView {
             let _ = view.update(cx, |view, cx| {
                 view.drawing = None;
                 if let Some(pixels) = picture.pixels() {
-                    view.set_frame(shown, &picture, pixels, Some(Drawn { whole: area.size, part }));
+                    view.set_frame(shown, &picture, pixels, Some(Drawn { whole: area.size, part }), false);
                 }
                 cx.notify();
             });
@@ -246,10 +287,119 @@ impl PictureView {
 
     pub fn paint(&self, window: &mut Window) {
         let (Some((frame, bounds)), Some(area)) = (self.shown(), self.area()) else { return };
-        let to_window = |length: f64| px((length / f64::from(window.scale_factor())) as f32);
+        let scale = f64::from(window.scale_factor());
+        let to_window = |length: f64| px((length / scale) as f32);
         let [first, second] = self.background.colors();
         let background = VideoBackground { origin: area.origin.map(to_window), first, second, square: SQUARE };
-        window.paint_surface(bounds.map(to_window), frame.frame.clone(), background);
+        if frame.is_giant {
+            for (bounds, frame, part) in self.parts(&frame.picture, area, window) {
+                window.paint_surface(bounds.map(to_window), Arc::new(frame), part.map(|at| at as f32), background);
+            }
+            return;
+        }
+        window.paint_surface(bounds.map(to_window), frame.frame.clone(), WHOLE_PART, background);
+    }
+
+    /// The parts of a giant picture that are seen when it fills this area: where each is on the screen, a frame with it
+    /// and what of that frame is shown there.
+    fn parts(
+        &self,
+        picture: &Picture,
+        area: Bounds<f64>,
+        window: &Window,
+    ) -> Vec<(Bounds<f64>, VideoFrame, Bounds<f64>)> {
+        let to_stored = picture.turn.to_stored();
+        let stored = size(f64::from(picture.width), f64::from(picture.height));
+        let seen = window.viewport_size().map(|length| (f64::from(length) * f64::from(window.scale_factor())).ceil());
+        let seen = Bounds::new(Point::default(), seen).intersect(&area);
+        if seen.is_empty() {
+            return Vec::new();
+        }
+        // How many pixels of the screen one of the picture takes.
+        let shown = turned(to_stored, Bounds::new(Point::default(), area.size)).size;
+        let scale = (shown.width / stored.width).max(shown.height / stored.height);
+        // The smallest copy that is not made larger.
+        let copies = picture.copies();
+        let Some(copy) = copies.iter().rev().find(|copy| f64::from(copy.step) * scale <= 1.0).or(copies.first()) else {
+            return Vec::new();
+        };
+        let is_smoothed = f64::from(copy.step) * scale < 1.0;
+        // From 0 to 1 in the whole picture to pixels of the copy.
+        let whole = stored.map(|length| length / f64::from(copy.step));
+        // Between a place on the screen and the one in the copy.
+        let in_copy = |bounds: Bounds<f64>| {
+            let place = Bounds::new(bounds.origin - area.origin, bounds.size);
+            let place = turned(to_stored, scaled(place, size(1.0 / area.size.width, 1.0 / area.size.height)));
+            scaled(place, whole)
+        };
+        let on_screen = |bounds: Bounds<f64>| {
+            let place = scaled(bounds, size(1.0 / whole.width, 1.0 / whole.height));
+            let place = scaled(turned(back(to_stored), place), area.size);
+            Bounds::new(place.origin + area.origin, place.size)
+        };
+        let wanted = in_copy(seen);
+        let numbers = |from: f64, to: f64, length: u32| {
+            let last = (length - 1) / PART;
+            ((from.max(0.0) as u32) / PART).min(last)..=((to.max(0.0) as u32) / PART).min(last)
+        };
+        let end = wanted.bottom_right();
+        let mut parts = Vec::new();
+        for row in numbers(wanted.origin.y, end.y, copy.height) {
+            for column in numbers(wanted.origin.x, end.x, copy.width) {
+                let edges = |number: u32, length: f64| {
+                    let start = f64::from(number * PART);
+                    (start, (start + f64::from(PART)).min(length))
+                };
+                let ((left, right), (top, bottom)) = (edges(column, whole.width), edges(row, whole.height));
+                let own = on_screen(Bounds::from_corners(point(left, top), point(right, bottom)));
+                // Neighbours share these edges, and what lies there is found again from them, so nothing is moved.
+                let own = Bounds::from_corners(own.origin.map(f64::round), own.bottom_right().map(f64::round));
+                let own = own.intersect(&seen);
+                if own.is_empty() {
+                    continue;
+                }
+                let around = |number: u32, length: u32| {
+                    (number * PART).saturating_sub(AROUND)..((number + 1) * PART + AROUND).min(length)
+                };
+                let (x, y) = (around(column, copy.width), around(row, copy.height));
+                let Some(part) = picture.part(copy, x.clone(), y.clone()) else { continue };
+                let Some(pixels) = part.pixels() else { continue };
+                let place = in_copy(own);
+                let from = point(f64::from(x.start), f64::from(y.start));
+                let place = Bounds::new(place.origin - from, place.size);
+                let place = scaled(place, size(1.0 / f64::from(part.width), 1.0 / f64::from(part.height)));
+                let stream = PARTS | u64::from(copy.step.ilog2()) << 48 | u64::from(row) << 24 | u64::from(column);
+                let frame = convert(&part, pixels, (stream, self.count), is_smoothed);
+                parts.push((own, frame, turned(back(to_stored), place)));
+            }
+        }
+        parts
+    }
+
+    /// The part of a giant picture around these pixels of it, as it is shown, and where that part begins.
+    fn part_around(&self, picture: &Picture, wanted: Bounds<i32>) -> Option<(VideoFrame, Point<i32>)> {
+        let to_stored = picture.turn.to_stored();
+        let (width, height) = picture.turn.size((picture.width, picture.height));
+        let (shown, stored) = (size(width, height), size(picture.width, picture.height));
+        let (shown, stored) = (shown.map(f64::from), stored.map(f64::from));
+        let place = scaled(wanted.map(f64::from), size(1.0 / shown.width, 1.0 / shown.height));
+        let place = scaled(turned(to_stored, place), stored);
+        let range = |from: f64, to: f64, length: u32| {
+            let start = (from.round().max(0.0) as u32).saturating_sub(AROUND) / AROUND * AROUND;
+            start..(to.round().max(0.0) as u32).saturating_add(AROUND).min(length)
+        };
+        let end = place.bottom_right();
+        let (x, y) = (range(place.origin.x, end.x, picture.width), range(place.origin.y, end.y, picture.height));
+        if x.is_empty() || y.is_empty() {
+            return None;
+        }
+        let corners = [(x.start, y.start), (x.end, y.end)].map(|(x, y)| point(f64::from(x), f64::from(y)));
+        let place = scaled(Bounds::from_corners(corners[0], corners[1]), size(1.0 / stored.width, 1.0 / stored.height));
+        let place = scaled(turned(back(to_stored), place), shown);
+        let part = picture.part(picture.copies().first()?, x, y)?;
+        self.looks.set(self.looks.get() + 1);
+        let frame = convert(&part, part.pixels()?, (LOOK, self.looks.get()), false);
+        Some((frame, place.origin.map(|at| at.round() as i32)))
     }
 
     /// Where a point of the screen is in the whole picture, from 0 to 1 in both directions.
@@ -280,7 +430,7 @@ impl PictureView {
     /// The colors of `side` x `side` pixels of the frame around the one that is seen at this point of the screen, row
     /// by row. When the file has an alpha channel, also the color and alpha of that one as the file has it.
     pub fn look_at(&self, at: Point<f64>, side: i32, window: &Window) -> Option<(Vec<[u8; 4]>, Option<[u8; 4]>)> {
-        let ((Frame { picture, frame, .. }, bounds), area) = (self.shown()?, self.area()?);
+        let ((Frame { picture, frame, is_giant, .. }, bounds), area) = (self.shown()?, self.area()?);
         // As GPUI rounds it.
         let bounds = Bounds::from_corners(bounds.origin.map(f64::round), bounds.bottom_right().map(f64::round));
         if !bounds.contains(&at) {
@@ -300,8 +450,14 @@ impl PictureView {
         let to_scaled = |length: f64| ScaledPixels(length as f32);
         let background = VideoBackground { origin: origin.map(to_scaled), first, second, square: to_scaled(square) };
         let read = |from: i32, side: i32, background| {
-            let side = DevicePixels(side);
-            window.read_video_frame(frame.clone(), pixel + point(from, from), size(side, side), background).ok()
+            let (origin, whole) = (pixel + point(from, from), size(side, side));
+            let (frame, origin) = if *is_giant {
+                let (part, start) = self.part_around(picture, Bounds::new(origin, whole))?;
+                (Arc::new(part), origin - start)
+            } else {
+                (frame.clone(), origin)
+            };
+            window.read_video_frame(frame, origin, whole.map(DevicePixels), background).ok()
         };
         let colors = read(-side / 2, side, Some(background))?;
         let in_file = if picture.has_alpha { Some(*read(0, 1, None)?.first()?) } else { None };
@@ -312,16 +468,6 @@ impl PictureView {
 /// The largest side of a picture that the graphics card takes.
 fn largest_side(window: &Window) -> Option<u32> {
     window.gpu_specs().map(|specs| specs.max_texture_size)
-}
-
-/// What is wrong with a picture that the graphics card does not take.
-pub fn too_large(picture: &Picture, window: &Window) -> Option<Error> {
-    let (largest, Picture { width, height, .. }) = (largest_side(window)?, picture);
-    // Of a drawing no more is drawn than the window shows.
-    (picture.pixels().is_some() && *width.max(height) > largest).then(|| {
-        let returned = format!("The picture is {width}x{height}, but this GPU takes at most {largest}x{largest}");
-        Error::new("wgpu::Device::create_texture", returned)
-    })
 }
 
 struct OnCard(Arc<CardPicture>);
@@ -344,8 +490,30 @@ impl VideoImages for OnCard {
     }
 }
 
-/// The samples are shared, not copied.
-fn convert(picture: &Picture, pixels: &Samples, frame_id: u64) -> VideoFrame {
+/// Takes a place in the shown picture to the one in the stored picture, both from 0 to 1.
+fn turned(matrix: Matrix, place: Bounds<f64>) -> Bounds<f64> {
+    let [[a, b], [c, d]] = matrix.map(|row| row.map(f64::from));
+    let turn = |at: Point<f64>, middle: Size<f64>| {
+        let (x, y) = (at.x - middle.width, at.y - middle.height);
+        (a * x + b * y, c * x + d * y)
+    };
+    let middle = size(0.5, 0.5);
+    let ((x, y), (to_x, to_y)) = (turn(place.origin, middle), turn(place.bottom_right(), middle));
+    Bounds::from_corners(point(x.min(to_x) + 0.5, y.min(to_y) + 0.5), point(x.max(to_x) + 0.5, y.max(to_y) + 0.5))
+}
+
+/// The way back of a turn.
+fn back([[a, b], [c, d]]: Matrix) -> Matrix {
+    [[a, c], [b, d]]
+}
+
+fn scaled(place: Bounds<f64>, by: Size<f64>) -> Bounds<f64> {
+    let Bounds { origin, size: own } = place;
+    Bounds::new(point(origin.x * by.width, origin.y * by.height), size(own.width * by.width, own.height * by.height))
+}
+
+/// The samples are shared, not copied. `stream` and `number` say which frame it is.
+fn convert(picture: &Picture, pixels: &Samples, (stream, number): (u64, u64), is_smoothed: bool) -> VideoFrame {
     let plane = |plane: &Plane| VideoPlane {
         data: plane.data.clone(),
         width: plane.width,
@@ -353,14 +521,15 @@ fn convert(picture: &Picture, pixels: &Samples, frame_id: u64) -> VideoFrame {
         bytes_per_row: plane.bytes_per_row,
     };
     VideoFrame {
-        stream_id: 0,
-        frame_id,
+        stream_id: stream,
+        frame_id: number,
         planes: pixels.planes.each_ref().map(plane),
         images: pixels.card.clone().map(|images| Arc::new(OnCard(images)) as Arc<dyn VideoImages>),
         two_byte_samples: pixels.samples.are_two_bytes,
         sample_scale: pixels.samples.scale,
         to_rgb: pixels.to_rgb,
         to_stored: picture.turn.to_stored(),
+        is_smoothed,
         alpha: pixels.alpha.as_ref().map(|alpha| VideoAlpha {
             plane: plane(&alpha.plane),
             two_byte_samples: alpha.samples.are_two_bytes,

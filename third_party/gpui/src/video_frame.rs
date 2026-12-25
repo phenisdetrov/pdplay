@@ -101,6 +101,8 @@ pub struct VideoFrame {
     /// Where in the planes lies what is shown at a place, both measured from the middle in parts of the size:
     /// `[[a, b], [c, d]]` takes (x, y) to (ax + by, cx + dy). Turns by quarters and mirrors.
     pub to_stored: [[f32; 2]; 2],
+    /// Whether a pixel of the screen gets the mean of four places in it, for a frame that is drawn smaller than it is.
+    pub is_smoothed: bool,
 }
 
 impl VideoFrame {

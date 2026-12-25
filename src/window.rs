@@ -12,7 +12,7 @@ use crate::{
     opening::{Open, Opening, Playing},
     osd::{self, Osd, Told},
     panel::{self, Panel, SPEEDS, Shown, VOLUMES},
-    picture::{PictureView, too_large},
+    picture::PictureView,
     pipette::{self, Pipette},
     screen::Screen,
     sheet::Sheet,
@@ -1050,14 +1050,10 @@ impl PlayerWindow {
         let width = window.viewport_size().width.into();
         self.panel.update(cx, |panel, cx| panel.fit(width, self.player(), cx));
         self.drawn = self.look(window, cx);
-        let mut too_large = self.drawn.picture.as_ref().and_then(|picture| too_large(picture, window));
-        if too_large.is_some() && self.player().is_some_and(Player::leave_out_cover) {
-            (self.drawn.picture, self.drawn.has_pictures, too_large) = (None, false, None);
-        }
         if self.player().is_some() && !self.drawn.has_pictures {
             self.close_pipette();
         }
-        if let Some(error) = self.player().and_then(Player::failure).or(too_large) {
+        if let Some(error) = self.player().and_then(Player::failure) {
             self.fail(&error, window, cx);
         }
         if let Some(picture) = &self.drawn.picture {

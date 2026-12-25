@@ -190,3 +190,42 @@ impl Random {
 pub fn assert_near(value: f64, expected: f64, error: f64) {
     assert!((value - expected).abs() <= error, "{value} is not {expected} ± {error}");
 }
+
+/// An uncompressed TIFF of three channels, or of four with alpha, that says to turn it like this number of EXIF.
+pub fn tiff<const CHANNELS: usize>(
+    (width, height): (u32, u32),
+    turn: u32,
+    color: impl Fn(u32, u32) -> [u8; CHANNELS],
+) -> Vec<u8> {
+    let channels = CHANNELS as u32;
+    let mut fields = vec![
+        (256, 4, 1, width),
+        (257, 4, 1, height),
+        // Each channel has 8 bits; the two numbers lie after the fields.
+        (258, 3, channels, 0),
+        (259, 3, 1, 1),
+        (262, 3, 1, 2),
+        (273, 4, 1, 0),
+        (274, 3, 1, turn),
+        (277, 3, 1, channels),
+        (278, 4, 1, height),
+        (279, 4, 1, width * height * channels),
+    ];
+    if CHANNELS == 4 {
+        // The fourth one is alpha that the colors are not multiplied by.
+        fields.push((338, 3, 1, 2));
+    }
+    let bits = 8 + 2 + fields.len() as u32 * 12 + 4;
+    let start = bits + channels * 2;
+    (fields[2].3, fields[5].3) = (bits, start);
+    let mut file = b"II\x2a\0\x08\0\0\0".to_vec();
+    file.extend((fields.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in fields {
+        file.extend([u16::to_le_bytes(tag), u16::to_le_bytes(kind)].concat());
+        file.extend([u32::to_le_bytes(count), u32::to_le_bytes(value)].concat());
+    }
+    file.extend([0; 4]);
+    file.extend([8, 0].repeat(CHANNELS));
+    file.extend((0..height).flat_map(|y| (0..width).map(move |x| (x, y))).flat_map(|(x, y)| color(x, y)));
+    file
+}

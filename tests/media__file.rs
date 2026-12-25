@@ -153,11 +153,11 @@ fn i__video_without_pictures_fails() {
 #[test]
 fn i__crash_of_decoder_is_a_failure() {
     let error = failure_when_shown(&media("damaged/animation_with_wrong_canvas.webp"));
-    assert!(error.contains("crash") || error.contains("1 GB"), "{error}");
+    assert!(error.contains("crash") || error.contains("4 GB"), "{error}");
 }
 
 // Given: files of 35 bytes to 150 KB that ask for gigabytes: a GIF of 65535x65535 and one with a frame of that size, a
-// WebP with a large canvas, a PNG of 30000x30000, the same inside an SVG, a JPEG XL of 20000x20000; for each a program
+// WebP with a large canvas, a PNG of 40000x40000, one of 30000x30000 inside an SVG, a JPEG XL of 20000x20000; for each a program
 // of its own that may take 3 GB.
 // Expected: the file fails, but not because the memory was refused; the SVG is shown without its picture.
 #[test]
@@ -179,7 +179,7 @@ fn i__small_file_takes_no_gigabytes() {
             "gif_of_65535x65535.gif",
             "gif_with_large_frame.gif",
             "webp_of_large_canvas.webp",
-            "png_of_30000x30000.png",
+            "png_of_40000x40000.png",
             "jxl_of_20000x20000.jxl",
             "svg_with_large_picture.svg",
         ] {
@@ -191,9 +191,6 @@ fn i__small_file_takes_no_gigabytes() {
         }
     });
 }
-
-const WIDE: u32 = 16385;
-const HIGH: u32 = 16384;
 
 /// A small file from tests/media with these bytes put over its own, each at its place.
 fn changed(name: &str, changes: &[(usize, &[u8])]) -> Vec<u8> {
@@ -220,31 +217,46 @@ fn png_check(bytes: &[u8]) -> u32 {
     })
 }
 
-// Given: images of 16385x16384 pixels, four bytes each, in seven formats, most without the pixels; one of 13500x13500,
-// which takes 0.7 GB.
-// Expected: the first fail and name the size, the other is shown.
+// Given: images of 32769x32768 pixels in five formats, most without the pixels; animations, a JPEG XL and a picture
+// inside an SVG of 16385x16384; an image of 16400x16400, which takes 1.1 GB.
+// Expected: the first fail and name the size, only the SVG is shown without its picture; the last is shown.
 #[test]
-fn i__image_of_more_than_1_gb_fails() {
+fn i__image_of_more_than_4_gb_fails() {
     let folder = Folder::new();
-    let (wide, high) = (WIDE.to_le_bytes(), HIGH.to_le_bytes());
-    let sides = [&(HIGH as u16).to_be_bytes()[..], &(WIDE as u16).to_be_bytes()].concat();
-    let [webp_wide, webp_high] = [WIDE, HIGH].map(|side| (side - 1).to_le_bytes());
-    let png = [&WIDE.to_be_bytes()[..], &HIGH.to_be_bytes()].concat();
-    let check = png_check(&[b"IHDR", &png[..], &[8, 6, 0, 0, 0]].concat()).to_be_bytes();
+    let png = |file: &str, (wide, high): (u32, u32)| {
+        let size = [wide.to_be_bytes(), high.to_be_bytes()].concat();
+        let check = png_check(&[b"IHDR", &size[..], &read(file)[24..29]].concat()).to_be_bytes();
+        changed(file, &[(16, &size), (29, &check)])
+    };
+    let (still, moving) = ((32769u32, 32768u32), (16385u32, 16384u32));
+    let sides = [(still.1 as u16).to_be_bytes(), (still.0 as u16).to_be_bytes()].concat();
     let jpeg = read("formats/jpeg.jpg").windows(2).position(|bytes| bytes == b"\xff\xc0").unwrap() + 5;
-    for (what, file) in [
-        ("PNG", changed("formats/png.png", &[(16, &png), (29, &check)])),
-        ("JPEG", changed("formats/jpeg.jpg", &[(jpeg, &sides)])),
-        ("GIF", changed("formats/gif.gif", &[(6, &wide[..2]), (8, &high[..2])])),
-        ("WebP", changed("animation.webp", &[(24, &webp_wide[..3]), (27, &webp_high[..3])])),
-        ("BMP", changed("formats/bmp.bmp", &[(18, &wide), (22, &high)])),
-        ("PNM", format!("P6\n{WIDE} {HIGH}\n255\n").into_bytes()),
-        ("QOI", green_qoi(WIDE, HIGH)),
+    let [webp_wide, webp_high] = [moving.0, moving.1].map(|side| (side - 1).to_le_bytes());
+    let (wide, high) = (moving.0.to_le_bytes(), moving.1.to_le_bytes());
+    let (still_wide, still_high) = (still.0.to_le_bytes(), still.1.to_le_bytes());
+    for (what, size, file) in [
+        ("PNG", still, png("formats/png.png", still)),
+        ("JPEG", still, changed("formats/jpeg.jpg", &[(jpeg, &sides)])),
+        ("BMP", still, changed("formats/bmp.bmp", &[(18, &still_wide), (22, &still_high)])),
+        ("PNM", still, format!("P6\n{} {}\n255\n", still.0, still.1).into_bytes()),
+        ("TIFF", still, {
+            let mut file = tiff((4, 4), 1, |_, _| [0; 3]);
+            [(18, still_wide), (30, still_high), (114, still_high), (126, (still.0 * still.1 * 3).to_le_bytes())]
+                .iter()
+                .for_each(|(at, side)| file[*at..at + 4].copy_from_slice(side));
+            file
+        }),
+        ("GIF", moving, changed("formats/gif.gif", &[(6, &wide[..2]), (8, &high[..2])])),
+        ("WebP", moving, changed("animation.webp", &[(24, &webp_wide[..3]), (27, &webp_high[..3])])),
+        ("JPEG XL", (20000, 20000), read("damaged/jxl_of_20000x20000.jxl")),
     ] {
         let error = failure(&folder.write("image", file));
-        assert!(error.contains("The picture is 16385x16384, which takes more than 1 GB"), "{what}: {error}");
+        let expected = format!("The picture is {}x{}, which takes more than 4 GB", size.0, size.1);
+        assert!(error.contains(&expected), "{what}: {error}");
     }
-    let opened = open_path(&folder.write("image", green_qoi(13500, 13500))).unwrap();
+    let picture = next(&mut *open("damaged/svg_with_large_picture.svg").pictures.unwrap()).unwrap();
+    assert_eq!(color(&picture, (0.1, 0.5)), GREEN);
+    let opened = open_path(&folder.write("image", green_qoi(16400, 16400))).unwrap();
     assert_eq!(color(&next(&mut *opened.pictures.unwrap()).unwrap(), (0.5, 0.5)), GREEN);
 }
 
@@ -778,14 +790,14 @@ fn i__front_cover_is_shown() {
     }
 }
 
-// Given: sounds whose cover is no image, is cut off, crashes its decoder, or is a PNG of 30000x30000; one whose front
+// Given: sounds whose cover is no image, is cut off, crashes its decoder, or is a PNG of 40000x40000; one whose front
 // cover is damaged and whose other one is not.
 // Expected: nothing is shown, and the sound plays to its end.
 #[test]
 fn i__unusable_cover_is_left_out() {
     let folder = Folder::new();
     let (image, usable) = (read("image.png"), png(RED));
-    let (large, crashing) = (read("damaged/png_of_30000x30000.png"), read("damaged/animation_with_wrong_canvas.webp"));
+    let (large, crashing) = (read("damaged/png_of_40000x40000.png"), read("damaged/animation_with_wrong_canvas.webp"));
     for covers in [
         &[(3, &b"This is not an image"[..])][..],
         &[(3, &image[..60])],

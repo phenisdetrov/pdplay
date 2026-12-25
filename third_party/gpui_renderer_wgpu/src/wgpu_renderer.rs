@@ -107,6 +107,9 @@ struct SurfaceParams {
     alpha_mode: u32,
     background_origin: [f32; 2],
     to_stored: [f32; 4],
+    part: [f32; 4],
+    is_smoothed: u32,
+    _pad: [u32; 3],
 }
 
 #[repr(C)]
@@ -2034,6 +2037,12 @@ impl WgpuRendererCore {
             },
             background_origin: [background.origin.x.0, background.origin.y.0],
             to_stored: bytemuck::cast(frame.to_stored),
+            part: {
+                let gpui::Bounds { origin, size } = surface.part;
+                [origin.x, origin.y, size.width, size.height]
+            },
+            is_smoothed: frame.is_smoothed.into(),
+            _pad: [0; 3],
         };
         resources
             .queue

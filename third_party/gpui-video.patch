@@ -124,27 +124,30 @@ index 5607135..8469bcc 100644
      /// finish, then returns their GPU statistics. Fails with [`GpuStatsUnsupported`]
      /// when this renderer can't measure GPU work.
 diff --git a/gpui/src/scene.rs b/gpui/src/scene.rs
-index b9f2d82..8f28e7f 100644
+index b9f2d82..54b2156 100644
 --- a/gpui/src/scene.rs
 +++ b/gpui/src/scene.rs
-@@ -1172,6 +1172,11 @@ pub struct PaintSurface {
+@@ -1172,6 +1172,14 @@ pub struct PaintSurface {
      pub content_mask: ContentMask<ScaledPixels>,
      #[cfg(any(target_os = "macos", target_os = "ios"))]
      pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
 +    #[cfg(target_os = "linux")]
 +    pub frame: std::sync::Arc<crate::VideoFrame>,
 +    #[cfg(target_os = "linux")]
++    /// What of the frame, as it is shown, fills the bounds, from 0 to 1.
++    pub part: Bounds<f32>,
++    #[cfg(target_os = "linux")]
 +    /// `None` to get the colors and alpha of the frame as they are.
 +    pub background: Option<crate::VideoBackground<ScaledPixels>>,
  }
  
  impl From<PaintSurface> for Primitive {
-diff --git a/gpui/src/video_frame.rs b/gpui/src/video_frame.rs
+diff --git a/b/gpui/src/video_frame.rs b/b/gpui/src/video_frame.rs
 new file mode 100644
-index 0000000..d7d40ad
+index 0000000..9ea87ea
 --- /dev/null
 +++ b/gpui/src/video_frame.rs
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,123 @@
 +use crate::{Point, Rgba, Size, size};
 +use std::{
 +    any::Any,
@@ -248,6 +251,8 @@ index 0000000..d7d40ad
 +    /// Where in the planes lies what is shown at a place, both measured from the middle in parts of the size:
 +    /// `[[a, b], [c, d]]` takes (x, y) to (ax + by, cx + dy). Turns by quarters and mirrors.
 +    pub to_stored: [[f32; 2]; 2],
++    /// Whether a pixel of the screen gets the mean of four places in it, for a frame that is drawn smaller than it is.
++    pub is_smoothed: bool,
 +}
 +
 +impl VideoFrame {
@@ -267,14 +272,15 @@ index 0000000..d7d40ad
 +    }
 +}
 diff --git a/gpui/src/window.rs b/gpui/src/window.rs
-index 1e993e6..a6cd988 100644
+index 1e993e6..d806ea4 100644
 --- a/gpui/src/window.rs
 +++ b/gpui/src/window.rs
-@@ -6051,6 +6051,73 @@ impl Window {
+@@ -6051,6 +6051,77 @@ impl Window {
          });
      }
  
 +    /// Paint a video frame over a background into the scene for the next frame at the current z-index.
++    /// `part` is what of the frame, as it is shown, fills the bounds: from 0 to 1 for the whole.
 +    ///
 +    /// This method should only be called as part of the paint phase of element drawing.
 +    #[cfg(target_os = "linux")]
@@ -282,6 +288,7 @@ index 1e993e6..a6cd988 100644
 +        &mut self,
 +        bounds: Bounds<Pixels>,
 +        frame: Arc<crate::VideoFrame>,
++        part: Bounds<f32>,
 +        background: crate::VideoBackground<Pixels>,
 +    ) {
 +        use crate::{PaintSurface, VideoBackground};
@@ -295,6 +302,7 @@ index 1e993e6..a6cd988 100644
 +            bounds,
 +            content_mask,
 +            frame,
++            part,
 +            background: Some(VideoBackground {
 +                origin: background.origin.scale(self.scale_factor()),
 +                first: background.first,
@@ -330,6 +338,7 @@ index 1e993e6..a6cd988 100644
 +                },
 +            },
 +            frame,
++            part: Bounds::new(Point::default(), crate::size(1.0, 1.0)),
 +            background,
 +        };
 +        self.platform_window.read_video_frame(&surface, size)
@@ -345,10 +354,10 @@ index 1e993e6..a6cd988 100644
      pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
          self.image_atlas_cache.request_drop(
 diff --git a/gpui_renderer_wgpu/src/shaders.wgsl b/gpui_renderer_wgpu/src/shaders.wgsl
-index 8dd2d02..aceac1d 100644
+index 8dd2d02..862f3a6 100644
 --- a/gpui_renderer_wgpu/src/shaders.wgsl
 +++ b/gpui_renderer_wgpu/src/shaders.wgsl
-@@ -1465,19 +1465,31 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
+@@ -1465,19 +1465,35 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
  struct SurfaceParams {
      bounds: Bounds,
      content_mask: Bounds,
@@ -369,6 +378,10 @@ index 8dd2d02..aceac1d 100644
 +    background_origin: vec2<f32>,
 +    // Two rows: from a place in the shown picture to the one in the planes, from the middle.
 +    to_stored: vec4<f32>,
++    // Where the part of the shown picture begins that fills the bounds, and its size.
++    part: vec4<f32>,
++    // 1: the picture is drawn smaller than it is, and a pixel gets the mean of four places in it.
++    is_smoothed: u32,
  }
  
  @group(1) @binding(0) var<uniform> surface_locals: SurfaceParams;
@@ -390,12 +403,15 @@ index 8dd2d02..aceac1d 100644
  
  struct SurfaceVarying {
      @builtin(position) position: vec4<f32>,
-@@ -1492,16 +1504,67 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
+@@ -1491,17 +1507,85 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
+     var out = SurfaceVarying();
      let clipped = clip_to_mask(unit_vertex, surface_locals.bounds, surface_locals.content_mask);
      out.position = to_device_position_impl(clipped.position);
-     // The whole texture is copied, so sample at the vertex's position within the unclipped bounds.
+-    // The whole texture is copied, so sample at the vertex's position within the unclipped bounds.
 -    out.texture_position = clipped.unit_vertex;
-+    let shown = clipped.unit_vertex - 0.5;
++    // The part fills the unclipped bounds, so sample at the vertex's position within those.
++    let part = surface_locals.part;
++    let shown = part.xy + clipped.unit_vertex * part.zw - 0.5;
 +    let to_stored = surface_locals.to_stored;
 +    out.texture_position = vec2<f32>(dot(to_stored.xy, shown), dot(to_stored.zw, shown)) + 0.5;
      return out;
@@ -442,23 +458,39 @@ index 8dd2d02..aceac1d 100644
 +    }
 +    return sum;
 +}
++
++// Colors multiplied by alpha, and alpha, in every kind of picture.
++fn surface_shown(position: vec2<f32>) -> vec4<f32> {
++    if (surface_locals.alpha_mode == 0u) {
++        return vec4<f32>(surface_color(position), 1.0);
++    }
++    if (surface_locals.alpha_mode == 1u) {
++        return vec4<f32>(surface_color(position), surface_alpha(position));
++    }
++    return surface_multiplied(position);
++}
  
 -    return ycbcr_to_RGB * y_cb_cr;
 +@fragment
 +fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
-+    if (surface_locals.alpha_mode == 0u) {
-+        return vec4<f32>(surface_color(input.texture_position), 1.0);
-+    }
++    let right = dpdx(input.texture_position) * 0.25;
++    let down = dpdy(input.texture_position) * 0.25;
 +    if (surface_locals.alpha_mode >= 3u) {
 +        let alpha = surface_alpha(input.texture_position);
 +        let divisor = select(1.0, alpha, surface_locals.alpha_mode == 3u && alpha > 0.0);
 +        return vec4<f32>(min(surface_color(input.texture_position) / divisor, vec3<f32>(1.0)), alpha);
 +    }
 +    var color: vec4<f32>;
-+    if (surface_locals.alpha_mode == 1u) {
-+        color = vec4<f32>(surface_color(input.texture_position), surface_alpha(input.texture_position));
++    if (surface_locals.is_smoothed == 1u) {
++        color = 0.25 * (surface_shown(input.texture_position - right - down)
++            + surface_shown(input.texture_position + right - down)
++            + surface_shown(input.texture_position - right + down)
++            + surface_shown(input.texture_position + right + down));
 +    } else {
-+        color = surface_multiplied(input.texture_position);
++        color = surface_shown(input.texture_position);
++    }
++    if (surface_locals.alpha_mode == 0u) {
++        return color;
 +    }
 +    let square = floor((input.position.xy - surface_locals.background_origin) / surface_locals.square);
 +    let is_second = (i32(square.x) + i32(square.y)) % 2 != 0;
@@ -466,10 +498,10 @@ index 8dd2d02..aceac1d 100644
 +    return vec4<f32>(min(color.rgb + background.rgb * (1.0 - color.a), vec3<f32>(1.0)), 1.0);
  }
 diff --git a/gpui_renderer_wgpu/src/wgpu_renderer.rs b/gpui_renderer_wgpu/src/wgpu_renderer.rs
-index b25f2f4..8e19680 100644
+index b25f2f4..d0ddeaa 100644
 --- a/gpui_renderer_wgpu/src/wgpu_renderer.rs
 +++ b/gpui_renderer_wgpu/src/wgpu_renderer.rs
-@@ -98,6 +98,15 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
+@@ -98,6 +98,18 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
  struct SurfaceParams {
      bounds: PodBounds,
      content_mask: PodBounds,
@@ -482,10 +514,13 @@ index b25f2f4..8e19680 100644
 +    alpha_mode: u32,
 +    background_origin: [f32; 2],
 +    to_stored: [f32; 4],
++    part: [f32; 4],
++    is_smoothed: u32,
++    _pad: [u32; 3],
  }
  
  #[repr(C)]
-@@ -131,7 +140,7 @@ struct WgpuPipelines {
+@@ -131,7 +143,7 @@ struct WgpuPipelines {
      mono_sprites: wgpu::RenderPipeline,
      subpixel_sprites: Option<wgpu::RenderPipeline>,
      poly_sprites: wgpu::RenderPipeline,
@@ -494,7 +529,7 @@ index b25f2f4..8e19680 100644
      surfaces: wgpu::RenderPipeline,
      premultiplied_alpha: bool,
  }
-@@ -201,11 +210,111 @@ struct WgpuResources {
+@@ -201,11 +213,111 @@ struct WgpuResources {
      bind_group_layouts: WgpuBindGroupLayouts,
      atlas_sampler: wgpu::Sampler,
      atlas_texture_bind_groups: FxHashMap<AtlasTextureId, CachedTextureBindGroup>,
@@ -606,7 +641,7 @@ index b25f2f4..8e19680 100644
  struct CachedTextureBindGroup {
      texture_generation: u64,
      bind_group: wgpu::BindGroup,
-@@ -213,6 +322,8 @@ struct CachedTextureBindGroup {
+@@ -213,6 +325,8 @@ struct CachedTextureBindGroup {
  
  struct WgpuRendererCore {
      resources: WgpuResources,
@@ -615,7 +650,7 @@ index b25f2f4..8e19680 100644
      atlas: Arc<WgpuAtlas>,
      gamma_offset: u64,
      instance_data_capacity: u64,
-@@ -225,21 +336,29 @@ struct WgpuRendererCore {
+@@ -225,21 +339,29 @@ struct WgpuRendererCore {
      transient_attachments: bool,
      adapter_info: wgpu::AdapterInfo,
      depth_texture: Option<DepthTexture>,
@@ -650,7 +685,7 @@ index b25f2f4..8e19680 100644
          core: WgpuRendererCore,
      },
      /// The native surface is gone (Android `TerminateWindow`, browser context loss) but
-@@ -496,6 +615,7 @@ impl WgpuRenderer {
+@@ -496,6 +618,7 @@ impl WgpuRenderer {
      ) -> anyhow::Result<Self> {
          let (surface_config, transparent_alpha_mode, opaque_alpha_mode) =
              Self::surface_configuration(&surface, &context.adapter, &context.device, &config)?;
@@ -658,7 +693,7 @@ index b25f2f4..8e19680 100644
          // Adapter selection configures the surface with this same configuration when it
          // creates the context, so only configure it here when that did not happen.
          if !surface_configured {
-@@ -527,6 +647,17 @@ impl WgpuRenderer {
+@@ -527,6 +650,17 @@ impl WgpuRenderer {
  }
  
  impl WgpuRendererCore {
@@ -676,7 +711,7 @@ index b25f2f4..8e19680 100644
      fn create_bind_group_layouts(
          device: &wgpu::Device,
          uses_texture_instance_data: bool,
-@@ -670,6 +801,26 @@ impl WgpuRendererCore {
+@@ -670,6 +804,26 @@ impl WgpuRendererCore {
                  wgpu::BindGroupLayoutEntry {
                      binding: 3,
                      visibility: wgpu::ShaderStages::FRAGMENT,
@@ -703,7 +738,7 @@ index b25f2f4..8e19680 100644
                      ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                      count: None,
                  },
-@@ -978,7 +1129,11 @@ impl WgpuRendererCore {
+@@ -978,7 +1132,11 @@ impl WgpuRendererCore {
              &layouts.surfaces,
              None,
              wgpu::PrimitiveTopology::TriangleStrip,
@@ -716,7 +751,7 @@ index b25f2f4..8e19680 100644
              false,
              &shader_module,
          );
-@@ -1074,19 +1229,32 @@ impl WgpuRenderer {
+@@ -1074,19 +1232,32 @@ impl WgpuRenderer {
      /// Returns `None` once GPU resources have been released by `destroy` or a pending
      /// device recovery.
      pub fn gpu_specs(&self) -> Option<GpuSpecs> {
@@ -756,7 +791,7 @@ index b25f2f4..8e19680 100644
      pub fn draw(&mut self, scene: &Scene) -> bool {
          #[cfg(target_family = "wasm")]
          if self.device_lost() {
-@@ -1167,7 +1335,11 @@ impl WgpuRenderer {
+@@ -1167,7 +1338,11 @@ impl WgpuRenderer {
              return false;
          }
  
@@ -769,7 +804,7 @@ index b25f2f4..8e19680 100644
          #[cfg(not(target_family = "wasm"))]
          if core.atlas.take_dropped_textures() {
              core.atlas.schedule_reclaim_poll();
-@@ -1278,6 +1450,8 @@ impl WgpuRendererCore {
+@@ -1278,6 +1453,8 @@ impl WgpuRendererCore {
          let max_texture_size = device.limits().max_texture_dimension_2d;
  
          Self {
@@ -778,7 +813,7 @@ index b25f2f4..8e19680 100644
              resources: WgpuResources {
                  device,
                  queue,
-@@ -1285,6 +1459,8 @@ impl WgpuRendererCore {
+@@ -1285,6 +1462,8 @@ impl WgpuRendererCore {
                  bind_group_layouts,
                  atlas_sampler,
                  atlas_texture_bind_groups: FxHashMap::default(),
@@ -787,7 +822,7 @@ index b25f2f4..8e19680 100644
                  globals_buffer,
                  globals_bind_group,
                  instance_data,
-@@ -1301,9 +1477,12 @@ impl WgpuRendererCore {
+@@ -1301,9 +1480,12 @@ impl WgpuRendererCore {
              transient_attachments: context.supports_transient_attachments(),
              adapter_info: context.adapter.get_info(),
              depth_texture: None,
@@ -803,7 +838,7 @@ index b25f2f4..8e19680 100644
              ))]
              target_format,
              max_texture_size,
-@@ -1369,6 +1548,8 @@ impl WgpuRendererCore {
+@@ -1369,6 +1551,8 @@ impl WgpuRendererCore {
  
          self.record_frame(scene, target_view, size, clear_color, queries)
              .inspect_err(|_| {
@@ -812,7 +847,7 @@ index b25f2f4..8e19680 100644
                  // Queue writes are staged before encoding; flush them even if the frame fails.
                  self.resources.queue.submit(std::iter::empty());
              })
-@@ -1413,6 +1594,8 @@ impl WgpuRendererCore {
+@@ -1413,6 +1597,8 @@ impl WgpuRendererCore {
              bytemuck::bytes_of(&globals),
          );
          self.prepare_texture_bind_groups(scene);
@@ -821,7 +856,7 @@ index b25f2f4..8e19680 100644
          self.ensure_depth_texture(size);
          let depth_view = &self
              .depth_texture
-@@ -1557,8 +1740,22 @@ impl WgpuRendererCore {
+@@ -1557,8 +1743,22 @@ impl WgpuRendererCore {
                              &mut pass,
                          )?;
                      }
@@ -846,7 +881,7 @@ index b25f2f4..8e19680 100644
                      PrimitiveBatch::Surfaces(_surfaces) => {}
                      // Native views are only composited by the Metal renderer.
                      PrimitiveBatch::NativeViews(_) => {}
-@@ -1569,9 +1766,10 @@ impl WgpuRendererCore {
+@@ -1569,9 +1769,10 @@ impl WgpuRendererCore {
              }
          }
  
@@ -860,7 +895,7 @@ index b25f2f4..8e19680 100644
          Ok(())
      }
  
-@@ -1721,6 +1919,321 @@ impl WgpuRendererCore {
+@@ -1721,6 +1922,327 @@ impl WgpuRendererCore {
          }
      }
  
@@ -979,6 +1014,12 @@ index b25f2f4..8e19680 100644
 +            },
 +            background_origin: [background.origin.x.0, background.origin.y.0],
 +            to_stored: bytemuck::cast(frame.to_stored),
++            part: {
++                let gpui::Bounds { origin, size } = surface.part;
++                [origin.x, origin.y, size.width, size.height]
++            },
++            is_smoothed: frame.is_smoothed.into(),
++            _pad: [0; 3],
 +        };
 +        resources
 +            .queue
@@ -1182,7 +1223,7 @@ index b25f2f4..8e19680 100644
      fn draw_instances(
          &self,
          instances: &InstanceBinding,
-@@ -2123,7 +2636,7 @@ impl WgpuRenderer {
+@@ -2123,7 +2645,7 @@ impl WgpuRenderer {
              .window_handle()
              .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
  
@@ -1191,7 +1232,7 @@ index b25f2f4..8e19680 100644
  
          let width = (config.size.width.0 as u32).max(1);
          let height = (config.size.height.0 as u32).max(1);
-@@ -2777,10 +3290,28 @@ impl gpui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
+@@ -2777,10 +3299,28 @@ impl gpui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
          self.render(scene, size, true)
      }
  
@@ -1341,7 +1382,7 @@ index a8642f8..7783864 100644
  
          Ok((
              device,
-diff --git a/gpui_renderer_wgpu/src/video_device.rs b/gpui_renderer_wgpu/src/video_device.rs
+diff --git a/b/gpui_renderer_wgpu/src/video_device.rs b/b/gpui_renderer_wgpu/src/video_device.rs
 new file mode 100644
 index 0000000..d75652c
 --- /dev/null

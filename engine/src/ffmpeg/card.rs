@@ -236,7 +236,14 @@ impl Copies {
             height: plane.height as u32,
             bytes_per_row: plane.width as u32 * if samples.are_two_bytes { 2 } else { 1 },
         });
-        Ok(Pixels { planes, card: Some(Arc::new(picture)), samples, to_rgb: to_rgb(info), alpha: None })
+        Ok(Pixels {
+            planes,
+            card: Some(Arc::new(picture)),
+            samples,
+            to_rgb: to_rgb(info),
+            alpha: None,
+            copies: Arc::default(),
+        })
     }
 
     fn start(&self, card: &Card, frame: &Frame) -> Result<CardPicture, Error> {

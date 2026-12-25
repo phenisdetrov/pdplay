@@ -105,25 +105,19 @@ fn i__type_is_recognized_by_content() {
     }
 }
 
-// Given: a missing file, a folder, a text, a damaged image, and an image that is larger than any graphics card takes,
-// given at the start and dropped.
+// Given: a missing file, a folder, a text, a damaged image, given at the start and dropped.
 // Expected: the window shows the error screen of each and can open another file.
 #[test]
 fn i__failed_file_shows_error_screen() {
     let folder = Folder::new();
     folder.write("text.mp4", "This is not a video");
     folder.write("damaged.png", &fs::read(media(IMAGE)).unwrap()[..60]);
-    let mut files = ["missing.mp4", "", "text.mp4", "damaged.png"].map(|name| folder.path(name)).to_vec();
-    files.push(media("image_too_large.png"));
-    let too_large = App::open("image_too_large.png").screen(|screen, _, _| screen.log());
-    let sizes: Vec<&str> = too_large.split(|sign: char| !sign.is_ascii_digit()).filter(|part| part.len() > 3).collect();
-    assert!(sizes.len() == 3 && sizes[0] == "40000" && sizes[1] == sizes[2], "{too_large}");
+    let files = ["missing.mp4", "", "text.mp4", "damaged.png"].map(|name| folder.path(name));
     for file in files {
         let launch = Launch { wd: "/".into(), path: Some(file.clone()), subtitles: Vec::new() };
         let mut dropped = App::open(VIDEO);
         dropped.drop_files(MIDDLE, from_ref(&file));
         for mut app in [Setup::new(launch).start(), dropped] {
-            // The largest one fails only after it is open.
             app.wait_until(|app| !app.has_file());
             assert!(has_failed(&mut app, file.to_str().unwrap()), "{file:?}");
             let shot = app.shot();

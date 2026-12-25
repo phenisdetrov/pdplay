@@ -724,3 +724,42 @@ fn i__pipette_works_over_cover() {
     app.drop_files(cursor, &[media(VIDEO)]);
     assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
 }
+
+// Given: an image of 17000x700 whose pixels all have other colors, which is drawn in parts, as it is and turned by a
+// quarter; at zooms from the whole picture to 2000%, with the cursor over a place where two parts meet and elsewhere.
+// Expected: a click copies the color of the pixel of the file under the cursor, a key moves the pipette to the next one.
+#[test]
+fn i__pipette_reads_giant_picture() {
+    const SIZE: (u32, u32) = (17000, 700);
+    let number = |x: u32, y: u32| y * SIZE.0 + x;
+    for is_turned in [false, true] {
+        let folder = Folder::new();
+        let color = |x: u32, y: u32| [number(x, y) >> 16, number(x, y) >> 8, number(x, y)].map(|part| part as u8);
+        folder.write("image.tiff", tiff(SIZE, if is_turned { 6 } else { 1 }, color));
+        let mut app = Setup::new(launch_in(&folder.path(""), "image.tiff")).config(bare(usual())).start();
+        let own = if is_turned { (700.0, 17000.0) } else { (17000.0, 700.0) };
+        // How many pixels of the file one of the screen takes.
+        let mut share = (own.0 / 2560.0f64).max(own.1 / 1440.0);
+        for steps in [0, 20, 10, 25] {
+            // The middle of the picture stays in the middle of the window.
+            app.move_to((640.0, 360.0));
+            (0..steps).for_each(|_| app.turn_wheel(1.0));
+            share /= 1.1f64.powi(steps);
+            let mut read = |key: Option<&str>| {
+                app.move_to((640.25, 360.25));
+                app.key("c");
+                key.into_iter().for_each(|key| app.key(key));
+                app.key("enter");
+                let copied = u32::from_str_radix(&app.clipboard().unwrap(), 16).unwrap();
+                let (x, y) = (copied % SIZE.0, copied / SIZE.0);
+                if is_turned { ((SIZE.1 - 1 - y) as i32, x as i32) } else { (x as i32, y as i32) }
+            };
+            let first = read(None);
+            assert_near(first.0.into(), own.0 / 2.0, share + 1.0);
+            assert_near(first.1.into(), own.1 / 2.0, share + 1.0);
+            for (key, way) in [("l", (1, 0)), ("j", (0, 1)), ("h", (-1, 0)), ("k", (0, -1))] {
+                assert_eq!(read(Some(key)), (first.0 + way.0, first.1 + way.1), "{is_turned} after {steps}: {key}");
+            }
+        }
+    }
+}

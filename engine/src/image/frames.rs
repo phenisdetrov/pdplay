@@ -1,7 +1,7 @@
 //! The frames of an image as a stream: a packet is a whole frame, and only the first one is a keyframe, since the
 //! others may be changes to the ones before them.
 
-use super::{Format, decoder, jpeg_xl, limit, measure::Measures};
+use super::{Format, HELD, SHOWN, decoder, jpeg_xl, limit, measure::Measures};
 use crate::{
     error::Error,
     file::Held,
@@ -60,25 +60,27 @@ fn start(path: &Path, format: Format) -> Result<Rasters, Error> {
     match format {
         ImageFormat::Gif => {
             let mut decoder = GifDecoder::new(file()?).map_err(Error::of("GifDecoder::new"))?;
-            limit(&mut decoder)?;
+            limit(&mut decoder, HELD)?;
             Ok(animation(decoder))
         }
         ImageFormat::WebP => {
             let mut decoder = WebPDecoder::new(file()?).map_err(Error::of("WebPDecoder::new"))?;
-            limit(&mut decoder)?;
-            if decoder.has_animation() { Ok(animation(decoder)) } else { still(decoder) }
+            let is_animated = decoder.has_animation();
+            limit(&mut decoder, if is_animated { HELD } else { SHOWN })?;
+            if is_animated { Ok(animation(decoder)) } else { still(decoder) }
         }
         ImageFormat::Png => {
             let mut decoder = PngDecoder::new(file()?).map_err(Error::of("PngDecoder::new"))?;
-            limit(&mut decoder)?;
-            if !decoder.is_apng().map_err(Error::of("PngDecoder::is_apng"))? {
+            let is_animated = decoder.is_apng().map_err(Error::of("PngDecoder::is_apng"))?;
+            limit(&mut decoder, if is_animated { HELD } else { SHOWN })?;
+            if !is_animated {
                 return still(decoder);
             }
             Ok(animation(decoder.apng().map_err(Error::of("PngDecoder::apng"))?))
         }
         format => {
             let mut decoder = decoder(path, format)?;
-            limit(&mut decoder)?;
+            limit(&mut decoder, SHOWN)?;
             still(decoder)
         }
     }

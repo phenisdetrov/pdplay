@@ -1,7 +1,7 @@
 //! JPEG XL, which `image` does not decode.
 
 use super::{
-    check_size, exif,
+    HELD, check_size, exif,
     frames::{Raster, Rasters},
     measure::{Length, Measures},
 };
@@ -42,7 +42,7 @@ pub fn has_header(path: &Path) -> bool {
 
 fn open(path: &Path) -> Result<JxlImage, Error> {
     let image = JxlImage::builder().open(path).map_err(Error::of("JxlImage::open"))?;
-    check_size((image.width(), image.height()))?;
+    check_size((image.width(), image.height()), HELD)?;
     Ok(image)
 }
 

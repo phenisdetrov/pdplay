@@ -29,9 +29,15 @@ use std::{
     sync::Arc,
 };
 
-/// What a picture may take without compression. Few graphics cards take more, and a file that asks for it is damaged or
-/// made to harm: a few bytes are enough to ask for all the memory.
-const LARGEST: u64 = 1 << 30;
+/// What a picture may take while it is decoded. A file that asks for more is damaged or made to harm: a few bytes are
+/// enough to ask for all the memory.
+const LARGEST: u64 = 4 << 30;
+
+/// What a pixel takes in the player.
+const SHOWN: u64 = 4;
+/// What a pixel takes where the whole picture is held several times at once: in an animation the picture, the frame and
+/// what is under it, in JPEG XL the numbers that the decoder counts with, in an SVG each use of the picture.
+const HELD: u64 = 16;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Format {
@@ -128,8 +134,8 @@ fn decoder(path: &Path, format: ImageFormat) -> Result<impl ImageDecoder, Error>
 }
 
 /// Has to come before anything is decoded.
-fn check_size((width, height): (u32, u32)) -> Result<(), Error> {
-    if u64::from(width) * u64::from(height) * 4 <= LARGEST {
+fn check_size((width, height): (u32, u32), pixel: u64) -> Result<(), Error> {
+    if (u64::from(width) * u64::from(height)).saturating_mul(pixel) <= LARGEST {
         return Ok(());
     }
     let largest = LARGEST >> 30;
@@ -137,9 +143,9 @@ fn check_size((width, height): (u32, u32)) -> Result<(), Error> {
 }
 
 /// A frame may say that it is larger than the picture.
-fn limit(decoder: &mut impl ImageDecoder) -> Result<(), Error> {
+fn limit(decoder: &mut impl ImageDecoder, pixel: u64) -> Result<(), Error> {
     let (width, height) = decoder.dimensions();
-    check_size((width, height))?;
+    check_size((width, height), pixel.max(decoder.color_type().bytes_per_pixel().into()))?;
     let mut limits = Limits::no_limits();
     // The picture, the frame, and what is under the frame.
     limits.max_alloc = Some(u64::from(width) * u64::from(height) * 4 * 3 + (256 << 20));
@@ -256,5 +262,5 @@ pub fn describe_cover(data: &[u8]) -> Option<((u32, u32), Option<String>)> {
 /// Whether an image inside another file is not too large. One that cannot be read is not shown anyway.
 fn has_usable_size(data: &[u8]) -> bool {
     let reader = ImageReader::new(Cursor::new(data)).with_guessed_format();
-    reader.is_ok_and(|reader| reader.into_dimensions().is_ok_and(|size| check_size(size).is_ok()))
+    reader.is_ok_and(|reader| reader.into_dimensions().is_ok_and(|size| check_size(size, HELD).is_ok()))
 }

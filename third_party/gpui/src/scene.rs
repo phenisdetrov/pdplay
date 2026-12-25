@@ -1175,6 +1175,9 @@ pub struct PaintSurface {
     #[cfg(target_os = "linux")]
     pub frame: std::sync::Arc<crate::VideoFrame>,
     #[cfg(target_os = "linux")]
+    /// What of the frame, as it is shown, fills the bounds, from 0 to 1.
+    pub part: Bounds<f32>,
+    #[cfg(target_os = "linux")]
     /// `None` to get the colors and alpha of the frame as they are.
     pub background: Option<crate::VideoBackground<ScaledPixels>>,
 }

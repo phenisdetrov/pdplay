@@ -1,7 +1,7 @@
 use crate::{app::*, support::*};
 use gpui::MouseButton::Middle;
 use image::{Rgb, RgbImage};
-use pdplay::{actions::Place, panel::Mode};
+use pdplay::panel::Mode;
 
 /// The edges of the picture above the panel: left, top, right and bottom.
 #[track_caller]
@@ -451,14 +451,15 @@ fn open_cover(folder: &Folder, image: &str, config: pdplay::config::Config) -> A
     app
 }
 
-// Given: a sound with a cover that has transparent parts, and the same image as a file, each in a window without its
+// Given: sounds with a cover that has transparent parts, one that is larger than the graphics card takes, and a usual
+// one, and the same images as files, each in a window without its
 // panel; both are zoomed, moved, get other backgrounds and other sizes of the window, and are fitted again; the sound
 // with the panel in a space of its own.
 // Expected: both windows always look the same. The cover fills the place above the panel.
 #[test]
 fn i__cover_is_shown_like_image() {
     let folder = Folder::new();
-    for image in ["formats/png.png", "formats/jpeg.jpg"] {
+    for image in ["formats/png.png", "formats/jpeg.jpg", "image_of_40000x8.png"] {
         let mut apps = [open_cover(&folder, image, hover()), App::open_with(image, hover())];
         let mut last: Option<Shot> = None;
         let doings: [fn(&mut App); 6] = [
@@ -480,7 +481,7 @@ fn i__cover_is_shown_like_image() {
             });
             assert!(cover.is_same(&own, own.whole()), "{image} after {number}");
             // An opaque one hides the background.
-            let changes = number != 3 || image.ends_with("png");
+            let changes = number != 3 || image == "formats/png.png";
             let is_changed = last.is_none_or(|last| last.size != own.size || !last.is_same(&own, own.whole()));
             assert_eq!(is_changed, changes, "{image}: {number}");
             last = Some(own);
@@ -492,22 +493,195 @@ fn i__cover_is_shown_like_image() {
     assert_eq!([top, bottom], [0.0, PANEL]);
 }
 
-// Given: a sound whose cover is larger than any graphics card takes, with the pipette on.
-// Expected: no error screen; the sound plays, there is no picture and no pipette.
+// ---- giant pictures
+
+/// Drawn in parts, both beside and below each other.
+const GIANT: (u32, u32) = (17000, 1500);
+
+/// A color that tells where it is, and next to it are quite different ones.
+fn speckle(x: u32, y: u32) -> [u8; 3] {
+    let mixed = (x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77)).wrapping_mul(0xc2b2_ae3d);
+    [(mixed >> 24) as u8, (mixed >> 16) as u8 / 2 + (x / 160) as u8 / 2, (y / 6) as u8]
+}
+
+/// Where the pixel that is shown there is stored, by the number that EXIF has for the turn.
+fn stored_at(turn: u32, (x, y): (u32, u32)) -> (u32, u32) {
+    let (right, bottom) = (GIANT.0 - 1, GIANT.1 - 1);
+    match turn {
+        1 => (x, y),
+        2 => (right - x, y),
+        3 => (right - x, bottom - y),
+        4 => (x, bottom - y),
+        5 => (y, x),
+        6 => (y, bottom - x),
+        7 => (right - y, bottom - x),
+        _ => (right - y, x),
+    }
+}
+
+/// Where a picture of this size is in a window of 1280x720 that has nothing else.
+struct Lies {
+    own: (f64, f64),
+    origin: (f64, f64),
+    scale: f64,
+}
+
+impl Lies {
+    fn new(own: (f64, f64)) -> Self {
+        let scale = (2560.0 / own.0).min(1440.0 / own.1);
+        Self { own, origin: ((2560.0 - own.0 * scale) / 2.0, (1440.0 - own.1 * scale) / 2.0), scale }
+    }
+
+    /// Turns the wheel, over this point of the window.
+    fn zoom(&mut self, app: &mut App, at: (f32, f32), steps: i32) {
+        app.move_to(at);
+        let step = if steps < 0 { -1.0 } else { 1.0 };
+        for _ in 0..steps.abs() {
+            app.turn_wheel(step);
+            let scale = (self.scale * 1.1f64.powf(step.into())).clamp(0.01, 100.0);
+            let cursor = (f64::from(at.0) * 2.0, f64::from(at.1) * 2.0);
+            let follow = |origin: f64, cursor: f64| cursor - (cursor - origin) * scale / self.scale;
+            self.origin = (follow(self.origin.0, cursor.0), follow(self.origin.1, cursor.1));
+            self.scale = scale;
+        }
+    }
+
+    /// Where in the picture the middle of this pixel of the screen is, in its pixels.
+    fn place(&self, (x, y): (u32, u32)) -> (f64, f64) {
+        let place =
+            |at: u32, origin: f64, own: f64| (f64::from(at) + 0.5 - origin.round()) * own / (own * self.scale).round();
+        (place(x, self.origin.0, self.own.0), place(y, self.origin.1, self.own.1))
+    }
+
+    /// Compares every seventh pixel of the screen with the mean of the four of the file around that place. `color` is
+    /// that of a pixel as it is shown, over the background.
+    #[track_caller]
+    fn compare(&self, app: &mut App, what: &str, color: impl Fn(u32, u32) -> [f64; 3]) {
+        let shot = app.shot();
+        let mut seen = 0;
+        for (x, y) in (0..1440).flat_map(|y| (y % 7..2560).step_by(7).map(move |x| (x, y))) {
+            let (at_x, at_y) = self.place((x, y));
+            let is_there = (0.0..self.own.0).contains(&at_x) && (0.0..self.own.1).contains(&at_y);
+            let expected = if is_there {
+                seen += 1;
+                let near = |at: f64, own: f64| {
+                    let first = (at - 0.5).floor();
+                    let [first_at, second_at] = [first, first + 1.0].map(|at| at.clamp(0.0, own - 1.0) as u32);
+                    [(first_at, 1.0 - (at - 0.5 - first)), (second_at, at - 0.5 - first)]
+                };
+                let mut sum = [0.0; 3];
+                for (row, down) in near(at_y, self.own.1) {
+                    for (column, right) in near(at_x, self.own.0) {
+                        let color = color(column, row);
+                        (0..3).for_each(|channel| sum[channel] += color[channel] * down * right);
+                    }
+                }
+                sum
+            } else {
+                BACKGROUND.map(f64::from)
+            };
+            let found = shot.pixel(x, y);
+            let is_right =
+                found.iter().zip(expected).all(|(found, expected)| (f64::from(*found) - expected).abs() < 4.0);
+            assert!(is_right, "{what}, scale {}: {found:?} at {x}, {y} is not {expected:?}", self.scale);
+        }
+        assert!(seen > 1000, "{what}: only {seen} pixels are seen");
+    }
+}
+
+/// What the picture of this size looks like when it is turned.
+fn size_of(turn: u32) -> (f64, f64) {
+    let (width, height) = (f64::from(GIANT.0), f64::from(GIANT.1));
+    if turn > 4 { (height, width) } else { (width, height) }
+}
+
+// Given: an image of 17000x1500 in which no two pixels near each other are alike, turned in all eight ways of EXIF, at
+// zooms from 100% to 10000%, moved so that each of its corners and its middle are seen.
+// Expected: each pixel of the screen is the one that the file has there, also where two parts meet.
 #[test]
-fn i__cover_too_large_for_card_is_left_out() {
+fn i__giant_picture_is_drawn_like_any_other() {
+    std::thread::scope(|scope| {
+        for turn in 1..=8 {
+            scope.spawn(move || {
+                let folder = Folder::new();
+                folder.write("image.tiff", tiff(GIANT, turn, speckle));
+                let mut app = alone(launch_in(&folder.path(""), "image.tiff"));
+                let mut lies = Lies::new(size_of(turn));
+                let color = |x: u32, y: u32| {
+                    let (x, y) = stored_at(turn, (x, y));
+                    speckle(x, y).map(f64::from)
+                };
+                // Over a corner, near the other one, and in the middle.
+                let (left, top) = (lies.origin.0 as f32 / 2.0, lies.origin.1 as f32 / 2.0);
+                for at in [(left + 0.5, top + 0.5), (1279.5 - left, 719.5 - top), (640.0, 360.0)] {
+                    let steps = (1.0 / lies.scale).ln() / 1.1f64.ln();
+                    lies.zoom(&mut app, at, steps.ceil() as i32);
+                    lies.compare(&mut app, &format!("turn {turn} at {at:?}"), color);
+                    lies.zoom(&mut app, at, 12);
+                    lies.compare(&mut app, &format!("turn {turn} at {at:?}"), color);
+                    lies.zoom(&mut app, at, 40);
+                    lies.compare(&mut app, &format!("turn {turn} at {at:?}"), color);
+                    app.click_with(Middle, at);
+                    lies = Lies::new(size_of(turn));
+                }
+            });
+        }
+    });
+}
+
+// Given: an image of 17000x1500 whose pixels are transparent to different degrees, over a color.
+// Expected: each pixel of the screen is the one of the file over that color, as it would be under a small one.
+#[test]
+fn i__giant_transparent_picture_shows_background() {
+    let alpha = |x: u32, y: u32| (speckle(x, y)[0] / 2).wrapping_add((x / 8) as u8);
     let folder = Folder::new();
-    let image = std::fs::read(media("image_too_large.png")).unwrap();
-    folder.write("a.mp3", sound_with_covers(&[(3, &image)]));
-    let mut app = App::open("image.png");
-    app.move_to((640.0, 300.0));
-    app.key("c");
-    app.drop_files((640.0, 300.0), &[folder.path("a.mp3")]);
-    app.wait_until(|app| app.has_file() && app.player(|player| !player.has_pictures()));
-    app.wait(0.02);
-    assert!(app.is_playing() && app.loudness(0.3) > 0.05);
-    assert!(!app.shot().has_drawing((0.0..WIDTH, 0.0..PANEL), BACKGROUND));
-    assert_eq!((app.place(), app.has_cross()), (Place::Player, false));
-    app.wait(1.5);
-    assert!(app.has_file() && app.player(|player| player.has_ended()));
+    folder.write(
+        "image.tiff",
+        tiff(GIANT, 1, |x, y| {
+            let [red, green, blue] = speckle(x, y);
+            [red, green, blue, alpha(x, y)]
+        }),
+    );
+    let launch = launch_in(&folder.path(""), "image.tiff");
+    let mut app = Setup::new(launch).config(bare(behaviour(r#"{ "background": ["204060"] }"#))).start();
+    let color = |x: u32, y: u32| {
+        let part = f64::from(alpha(x, y)) / 255.0;
+        let (own, below) = (speckle(x, y), [0x20, 0x40, 0x60]);
+        [0, 1, 2].map(|channel| f64::from(own[channel]) * part + f64::from(below[channel]) * (1.0 - part))
+    };
+    let mut lies = Lies::new(size_of(1));
+    for (at, steps) in [((640.0, 360.0), 29), ((300.0, 350.0), 5), ((900.0, 300.0), 20)] {
+        lies.zoom(&mut app, at, steps);
+        lies.compare(&mut app, "transparent", color);
+    }
+}
+
+// Given: images of 17000x1500: stripes of a pixel in black and white in both directions, and black with one white line;
+// at zooms from 1% to 90%.
+// Expected: the stripes are an even gray at every zoom, and the line has the same light at all of them, wherever it is.
+#[test]
+fn i__giant_picture_made_smaller_is_smooth() {
+    let folder = Folder::new();
+    let gray = |x: u32, y: u32| if (x + y).is_multiple_of(2) { [255; 3] } else { [0; 3] };
+    folder.write("stripes.tiff", tiff(GIANT, 1, gray));
+    folder.write("line.tiff", tiff(GIANT, 1, |x, _| if x == 8011 { [255; 3] } else { [0; 3] }));
+    let [mut stripes, mut line] = ["stripes.tiff", "line.tiff"].map(|name| alone(launch_in(&folder.path(""), name)));
+    let mut lies = [Lies::new(size_of(1)), Lies::new(size_of(1))];
+    for steps in [0, -19, 21, 3, 3, 4, 4, 5, 3, 3] {
+        lies[0].zoom(&mut stripes, (640.0, 360.0), steps);
+        lies[1].zoom(&mut line, (640.0, 360.0), steps);
+        let scale = lies[0].scale;
+        if scale > 0.95 {
+            break;
+        }
+        let (half, high) = ((8500.0 * scale).min(1280.0) as u32, (750.0 * scale).min(720.0) as u32);
+        let shot = stripes.shot();
+        for (x, y) in [(1280 - half + 3, 720), (1280, 720 - high + 2), (1280, 720), (1500.min(1278 + half), 721)] {
+            let found = shot.pixel(x, y)[0];
+            assert!(found.abs_diff(127) < 16, "scale {scale}: {found} at {x}, {y}");
+        }
+        let shot = line.shot();
+        let light: f64 = (1280 - half..1280 + half).map(|x| f64::from(shot.pixel(x, 720)[1])).sum::<f64>() / 255.0;
+        assert!((light / scale - 1.0).abs() < 0.2, "scale {scale}: {light}");
+    }
 }

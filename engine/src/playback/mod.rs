@@ -28,7 +28,6 @@ use reader::Reel;
 use resample::Resampler;
 use std::{
     any::Any,
-    mem,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
@@ -506,12 +505,6 @@ impl Player {
             state.clock.set_running(now, false);
             state.film.step(step, seen);
         });
-    }
-
-    /// Plays on without the cover, if what is shown is one.
-    pub fn leave_out_cover(&self) -> bool {
-        let cover = mem::replace(&mut self.shared.lock().cover, Cover::None);
-        cover.picture().is_some()
     }
 
     pub fn set_repeats(&self, repeats: bool) {

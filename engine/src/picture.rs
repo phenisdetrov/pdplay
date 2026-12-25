@@ -1,7 +1,7 @@
 //! What is shown: a frame of a video or an image.
 
-use crate::{ffmpeg::CardPicture, turn::Turn};
-use std::sync::Arc;
+use crate::{copies::Copy, ffmpeg::CardPicture, turn::Turn};
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone)]
 pub struct Picture {
@@ -42,6 +42,8 @@ pub struct Pixels {
     pub to_rgb: [[f32; 4]; 3],
     /// `None` when nothing is transparent.
     pub alpha: Option<Alpha>,
+    /// See `Picture::copies`.
+    pub copies: Arc<OnceLock<Vec<Copy>>>,
 }
 
 #[derive(Clone)]
@@ -63,6 +65,13 @@ pub struct Samples {
 
 impl Samples {
     pub const BYTES: Self = Self { are_two_bytes: false, scale: 1.0 };
+}
+
+impl Plane {
+    /// How much memory it takes.
+    pub fn bytes(&self) -> usize {
+        self.bytes_per_row as usize * self.height as usize
+    }
 }
 
 /// How opaque each pixel is.
@@ -94,8 +103,8 @@ impl Picture {
         let planes = if channels < 3 { [first.clone(), first.clone(), first] } else { [first, plane(1), plane(2)] };
         let alpha =
             (!is_opaque).then(|| Alpha { plane: plane(channels - 1), samples: Samples::BYTES, is_premultiplied });
-        let pixels = Pixels { planes, card: None, samples: Samples::BYTES, to_rgb: RGB, alpha };
-        Self::new((width, height), has_alpha, Content::Pixels(pixels))
+        let pixels = Pixels { planes, card: None, samples: Samples::BYTES, to_rgb: RGB, alpha, copies: Arc::default() };
+        Self::new((width, height), has_alpha, Content::Pixels(pixels)).prepared()
     }
 
     /// The size that it is shown at by itself, in square pixels.
@@ -114,7 +123,7 @@ impl Picture {
     pub fn bytes(&self) -> usize {
         self.pixels().map_or(0, |pixels| {
             let planes = pixels.planes.iter().chain(pixels.alpha.as_ref().map(|alpha| &alpha.plane));
-            planes.map(|plane| plane.bytes_per_row as usize * plane.height as usize).sum()
+            planes.map(Plane::bytes).sum()
         })
     }
 }

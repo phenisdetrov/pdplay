@@ -1,6 +1,7 @@
 //! Opens videos, sound and images and plays them. Knows nothing about windows.
 
 pub mod bitrate;
+pub mod copies;
 pub mod description;
 pub mod error;
 pub mod ffmpeg;

@@ -178,8 +178,15 @@ fn in_memory(decoded: &Decoded) -> Picture {
     // A palette always has a place for alpha.
     let has_alpha = info.has_alpha != 0 && (info.is_palette == 0 || alpha.is_some());
     let planes = [plane(0), plane(1), plane(2)];
-    let pixels = Pixels { planes, card: None, samples: samples(info.samples), to_rgb: to_rgb(info), alpha };
-    picture(info, has_alpha, pixels)
+    let pixels = Pixels {
+        planes,
+        card: None,
+        samples: samples(info.samples),
+        to_rgb: to_rgb(info),
+        alpha,
+        copies: Arc::default(),
+    };
+    picture(info, has_alpha, pixels).prepared()
 }
 
 /// How the samples are written once they are in a plane of the engine.
