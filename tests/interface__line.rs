@@ -129,7 +129,7 @@ fn i__cutting_leaves_clipboard() {
 fn i__line_changes_as_in_chrome() {
     let mut app = App::typing();
     let undo = |app: &mut App, steps: &str| {
-        app.keys("escape x f");
+        app.keys("escape lctrl+f f");
         app.assert_steps(steps);
     };
     undo(

@@ -9,11 +9,13 @@ mod open;
 mod pictures;
 mod seams;
 mod sounds;
+mod text;
 
 pub use card::{Card, CardPicture, Device, GiveCard, QueueFamily, WORTH_THE_CARD};
 pub use describe::{color_space_of_numbers, describe, describe_pixels};
 pub use input::Part;
 pub use open::{can_open, open};
+pub use text::TextTrack;
 
 use crate::error::Error;
 use std::{

@@ -52,6 +52,10 @@ pub enum Action {
     InspectorShow,
     BitrateGraphToggle,
     PanelToggle,
+    SubtitleToggle,
+    SubtitleScaleCycle,
+    SubtitleGroundCycle,
+    SubtitlePlaceReset,
     Quit,
     /// By so many pixels to the right and down.
     PipetteMove(i32, i32),
@@ -93,7 +97,7 @@ impl Action {
     }
 }
 
-const ACTIONS: [(&str, Place, Action); 79] = {
+const ACTIONS: [(&str, Place, Action); 83] = {
     use crate::line::{Direction::*, Step::*};
     use {Action::*, Edit::*};
     [
@@ -118,6 +122,10 @@ const ACTIONS: [(&str, Place, Action); 79] = {
         ("player.inspectorShow", Place::Player, InspectorShow),
         ("player.bitrateGraphToggle", Place::Player, BitrateGraphToggle),
         ("player.panelToggle", Place::Player, PanelToggle),
+        ("player.subtitleToggle", Place::Player, SubtitleToggle),
+        ("player.subtitleScaleCycle", Place::Player, SubtitleScaleCycle),
+        ("player.subtitleBackgroundColorCycle", Place::Player, SubtitleGroundCycle),
+        ("player.subtitlePlaceReset", Place::Player, SubtitlePlaceReset),
         ("player.quit", Place::Player, Quit),
         ("pipette.left", Place::Pipette, PipetteMove(-1, 0)),
         ("pipette.down", Place::Pipette, PipetteMove(0, 1)),

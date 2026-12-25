@@ -119,7 +119,7 @@ fn i__failed_file_shows_error_screen() {
     let sizes: Vec<&str> = too_large.split(|sign: char| !sign.is_ascii_digit()).filter(|part| part.len() > 3).collect();
     assert!(sizes.len() == 3 && sizes[0] == "40000" && sizes[1] == sizes[2], "{too_large}");
     for file in files {
-        let launch = Launch { wd: "/".into(), path: Some(file.clone()) };
+        let launch = Launch { wd: "/".into(), path: Some(file.clone()), subtitles: Vec::new() };
         let mut dropped = App::open(VIDEO);
         dropped.drop_files(MIDDLE, from_ref(&file));
         for mut app in [Setup::new(launch).start(), dropped] {
@@ -315,7 +315,8 @@ fn i__left_file_is_read_no_more() {
         File::options().write(true).open(&path).unwrap().set_len(8 << 30).unwrap();
         path
     });
-    let mut app = Setup::new(Launch { wd: "/".into(), path: Some(first.clone()) }).start_at_once();
+    let mut app =
+        Setup::new(Launch { wd: "/".into(), path: Some(first.clone()), subtitles: Vec::new() }).start_at_once();
     let start = Instant::now();
     while !is_read(&first) {
         assert!(start.elapsed() < Duration::from_secs(2));
@@ -354,7 +355,7 @@ fn i__second_launch_replaces_file() {
         let sockets = Folder::new();
         let _listener = listen(&mut app, &sockets.path("pdplay"));
         app.wait(2.5);
-        assert!(!Launch { wd: media(""), path: None }.hand_over(&sockets.path("pdplay")));
+        assert!(!Launch { wd: media(""), path: None, subtitles: Vec::new() }.hand_over(&sockets.path("pdplay")));
         for (wd, name) in [("exact", "video_of_wide_pixels.mp4"), ("", VIDEO), ("", VIDEO), ("", "missing.mp4")] {
             assert!(launch_in(&media(wd), name).hand_over(&sockets.path("pdplay")));
             // Until it has arrived.
@@ -420,7 +421,7 @@ fn i__next_file_finds_everything_as_it_was() {
     fn by_second_launch(app: &mut App, name: &str) {
         let sockets = Folder::new();
         let _listener = listen(app, &sockets.path(""));
-        assert!(Launch { wd: "/".into(), path: Some(media(name)) }.hand_over(&sockets.path("")));
+        assert!(Launch { wd: "/".into(), path: Some(media(name)), subtitles: Vec::new() }.hand_over(&sockets.path("")));
         wait_for(app, name);
     }
     fn by_tree(app: &mut App, name: &str) {
@@ -437,7 +438,7 @@ fn i__next_file_finds_everything_as_it_was() {
     for (replace, others) in ways {
         for &between in others {
             let mut app = App::open_with(AUDIO, behaviour(config));
-            app.keys("down down lshift+up r p t b b g");
+            app.keys("down down lshift+up r lshift+p t b b g");
             for name in between.into_iter().chain([VIDEO]) {
                 replace(&mut app, name);
             }

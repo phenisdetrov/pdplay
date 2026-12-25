@@ -57,21 +57,26 @@ fn run_in_terminal(folder: &Folder, arguments: &[&str]) -> String {
 /// What the player says when it has understood everything.
 const NO_DISPLAY: &str = "WINDOW: pdplay: The window cannot be opened: There is no display\n";
 
-// Given: a folder of sockets on which another player listens; the player launched with a file, with a path that has a
+// Given: a folder of sockets on which another player listens; the player launched with a file, also with subtitles, with a path that has a
 // space and a line feed, also with a config; launched without a file, with and without a config.
-// Expected: the open player gets the path as it was given and the directory it was launched from. Without a file it
+// Expected: the open player gets the paths as they were given and the directory it was launched from. Without a file it
 // goes on to its own window, and so it does with a config that says so.
 #[test]
 fn i__play_launches_with_file() {
     let folder = Folder::new();
     folder.write("replace.json", r#"{ "behaviour": [{ "secondLaunch": "replace" }] }"#);
     folder.write("instance.json", r#"{ "behaviour": [{ "secondLaunch": "instance" }] }"#);
+    fs::create_dir(folder.path("b")).unwrap();
+    ["a.srt", "b/ё.srt"].iter().for_each(|name| _ = folder.write(name, "1\n0:0:1,0 --> 0:0:2,0\na"));
     let (sender, launches) = mpsc::channel();
     let _listener = Listener::start(&folder.path("pdplay"), move |launch| sender.send(launch).unwrap()).unwrap();
     for (arguments, given) in [
         (&["play", "a.mp4"][..], Some("a.mp4")),
         (&["play", "/no/a b\n.mp4"], Some("/no/a b\n.mp4")),
         (&["play", "-c"], Some("-c")),
+        (&["play", "a.mp4", "subtitle", "a.srt"], Some("a.mp4")),
+        (&["play", "subtitle", "subtitle", "b/ё.srt", "a.srt", "a.srt"], Some("subtitle")),
+        (&["-c", "instance.json", "play", "a.mp4", "subtitle", "a.srt"], None),
         (&["-c", "replace.json", "play", "../ё.mp4"], Some("../ё.mp4")),
         (&["-c", "instance.json", "play", "a.mp4"], None),
         (&["-c", "replace.json"], None),
@@ -80,7 +85,8 @@ fn i__play_launches_with_file() {
         let expected = if given.is_some() { ("".to_owned(), true) } else { (NO_DISPLAY.to_owned(), false) };
         assert_eq!(run(&folder, arguments), expected, "{arguments:?}");
         let wd = folder.path("").components().collect();
-        let launch = given.map(|path| Launch { wd, path: Some(path.into()) });
+        let subtitles = arguments.iter().skip_while(|word| **word != "play").skip(3).map(|path| path.into()).collect();
+        let launch = given.map(|path| Launch { wd, path: Some(path.into()), subtitles });
         assert_eq!(launches.recv_timeout(Duration::from_millis(if given.is_some() { 5000 } else { 0 })).ok(), launch);
     }
 }
@@ -101,6 +107,26 @@ fn i__without_display_player_does_not_start() {
             assert_eq!(written.lines().count(), 1, "{written:?}");
         }
     }
+}
+
+// Given: an open player; launches with subtitles that are missing, are a folder or no SRT, alone and after right ones.
+// Expected: the player does not start and writes which file is wrong and why; the open one is not given anything.
+#[test]
+fn i__wrong_subtitles_stop_start() {
+    let folder = Folder::with(&["folder/", "text.srt"]);
+    folder.write("a.srt", "1\n0:0:1,0 --> 0:0:2,0\na");
+    let (sender, launches) = mpsc::channel();
+    let _listener = Listener::start(&folder.path("pdplay"), move |launch| sender.send(launch).unwrap()).unwrap();
+    for (name, reason) in
+        [("none.srt", "No such file"), ("folder", "It is not a regular file"), ("text.srt", "It is not an SRT")]
+    {
+        for paths in [&[name][..], &["a.srt", name, "a.srt"]] {
+            let (written, succeeds) = run(&folder, &[&["play", "a.mp4", "subtitle"], paths].concat());
+            assert!(written.starts_with(&format!("SUBTITLES: {name}: They cannot be read: {reason}")), "{written}");
+            assert!(!succeeds && written.lines().count() == 1);
+        }
+    }
+    assert!(launches.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
 // Given: `config write PATH` where there is no file, and where there is a longer one; then a folder that does not
@@ -140,6 +166,9 @@ fn i__wrong_arguments_stop_start() {
         (&["play"], "play"),
         (&["play", "a.mp4", "b.mp4"], "b.mp4"),
         (&["play", "a.mp4", "-c", "c.json"], "-c"),
+        (&["play", "a.mp4", "subtitle"], "subtitle"),
+        (&["play", "a.mp4", "subtitles", "a.srt"], "subtitles"),
+        (&["subtitle", "a.srt"], "subtitle"),
         (&["-c"], "-c"),
         (&["-c", "c.json", "-c", "c.json"], "-c"),
         (&["-c", "c.json", "config", "print"], "config"),

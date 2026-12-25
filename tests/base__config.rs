@@ -111,6 +111,9 @@ fn i__left_out_setting_has_its_default() {
         repeat_rate: 20,
         message_timeout: Duration::from_secs(1),
         osd_timeout: Duration::from_secs(1),
+        has_subtitles: true,
+        subtitle_scale: vec![1.0, 1.5, 2.0, 0.75],
+        subtitle_ground: vec![0x080808bf, 0x000000ff, 0],
         goto_path: vec![media("").components().collect()],
         theme: vec![
             Theme {
@@ -147,6 +150,9 @@ fn i__left_out_setting_has_its_default() {
         r#"{ "repeatRate": 100 }"#,
         r#"{ "messageTimeout": 0 }"#,
         r#"{ "osdTimeout": 2500 }"#,
+        r#"{ "defaultSubtitle": false }"#,
+        r#"{ "subtitleScale": [300] }"#,
+        r#"{ "subtitleBackgroundColor": ["10203040"] }"#,
         r#"{ "gotoPath": ["/"] }"#,
     ];
     let without = |left_out: usize| {
@@ -170,6 +176,9 @@ fn i__left_out_setting_has_its_default() {
         repeat_rate: 100,
         message_timeout: Duration::ZERO,
         osd_timeout: Duration::from_millis(2500),
+        has_subtitles: false,
+        subtitle_scale: vec![3.0],
+        subtitle_ground: vec![0x10203040],
         goto_path: vec!["/".into()],
         ..default.clone()
     };
@@ -191,6 +200,9 @@ fn i__left_out_setting_has_its_default() {
         Config { repeat_rate: default.repeat_rate, ..all() },
         Config { message_timeout: default.message_timeout, ..all() },
         Config { osd_timeout: default.osd_timeout, ..all() },
+        Config { has_subtitles: default.has_subtitles, ..all() },
+        Config { subtitle_scale: default.subtitle_scale.clone(), ..all() },
+        Config { subtitle_ground: default.subtitle_ground.clone(), ..all() },
         Config { goto_path: default.goto_path.clone(), ..all() },
     ];
     assert_eq!(expected.len(), list.len());
@@ -258,6 +270,13 @@ fn i__settings_take_only_their_values() {
     check("treeContentFilter", |config| config.tree_content_filter, &filters, &wrong);
     let bools = [("true", true), ("false", false)];
     check("treeInOpen", |config| config.tree_in_open, &bools, &["0", "1", r#""true""#]);
+    check("defaultSubtitle", |config| config.has_subtitles, &bools, &["0", "1", r#""true""#]);
+    let scales = [("[10]", vec![0.1]), ("[1000, 75, 100]", vec![10.0, 0.75, 1.0])];
+    let wrong = ["100", "[9]", "[1001]", "[100, 1.5]", "[-100]", r#"["100"]"#];
+    check("subtitleScale", |config| config.subtitle_scale, &scales, &wrong);
+    let colors = [(r#"["00000000"]"#, vec![0]), (r#"["ff8000C0", "12345678"]"#, vec![0xff8000c0, 0x12345678])];
+    let wrong = [r#""080808BF""#, r##"["#080808BF"]"##, r#"["080808"]"#, r#"["+80808BF"]"#, "[0]", r#"["0808080G"]"#];
+    check("subtitleBackgroundColor", |config| config.subtitle_ground, &colors, &wrong);
     check("panelActiveOnStartup", |config| config.panel_active_on_startup, &bools, &["0", "1", r#""true""#]);
     let rates = [("1", 1), ("20", 20), ("100", 100)];
     check("repeatRate", |config| config.repeat_rate, &rates, &["0", "101", "-1", "2.5", r#""20""#]);
@@ -522,12 +541,13 @@ fn i__default_config_describes_every_setting() {
         player.seekBackward h left, player.seekForwardSecond shift+l shift+right, \
         player.seekBackwardSecond shift+h shift+left, player.speedIncrease shift+k shift+up, \
         player.speedDecrease shift+j shift+down, player.volumeIncrease k up, player.volumeDecrease j down, \
-        player.volumeReset v, player.backgroundCycle b, player.pipetteShow c, player.inspectorShow i, \
-        player.bitrateGraphToggle g, player.panelToggle o, player.quit q, \
+        player.volumeReset ctrl+m, player.backgroundCycle b, player.pipetteShow c, player.inspectorShow i, \
+        player.bitrateGraphToggle g, player.panelToggle p, player.subtitleToggle s, player.subtitleScaleCycle shift+s, \
+        player.subtitleBackgroundColorCycle ctrl+s, player.subtitlePlaceReset alt+s, player.quit q, \
         pipette.left h left, pipette.down j down, pipette.up k up, pipette.right l right, pipette.copy enter, pipette.playToggle space, \
         pipette.pipetteHide c escape, inspector.inspectorHide i escape, \
         tree.treeHide tab escape, tree.previous k up, tree.next j down, tree.in l right, tree.out h left, \
-        tree.open space enter, tree.filterShow f, tree.filterReset x, tree.contentFilterCycle s, tree.goTo g, tree.trash d, tree.rename r, \
+        tree.open space enter, tree.filterShow f, tree.filterReset ctrl+f, tree.contentFilterCycle shift+f, tree.goTo g, tree.trash d, tree.rename r, \
         filter.filterHide enter escape, rename.apply enter, rename.cancel escape, question.yes y enter, \
         question.no n escape, line.back left, line.forward right, line.backWord ctrl+left, line.forwardWord ctrl+right, \
         line.backBigWord alt+left, line.forwardBigWord alt+right, line.begin ctrl+q, line.end ctrl+e, \
@@ -538,7 +558,7 @@ fn i__default_config_describes_every_setting() {
         line.deleteBackWord ctrl+backspace, line.deleteForwardWord ctrl+shift+backspace, \
         line.deleteBackBigWord alt+backspace, line.deleteForwardBigWord alt+shift+backspace, line.copy ctrl+c, \
         line.cut ctrl+x, line.paste ctrl+v, line.undo ctrl+z, line.redo ctrl+shift+z, error.treeShow tab, \
-        error.copyReport ctrl+c, all.volumeMute m, all.panelModeCycle p, all.themeCycle t, all.quit null";
+        error.copyReport ctrl+c, all.volumeMute m, all.panelModeCycle shift+p, all.themeCycle t, all.quit null";
     let bindings: Vec<String> = config["bind"]["list"]
         .as_array()
         .unwrap()
@@ -580,6 +600,9 @@ fn i__default_config_describes_every_setting() {
         ("repeatRate", json!(20), &["from 1 to 100"]),
         ("messageTimeout", json!(1000), &["milliseconds", "from 0 to 3600000"]),
         ("osdTimeout", json!(1000), &["milliseconds", "from 0 to 3600000"]),
+        ("defaultSubtitle", json!(true), &["true", "false"]),
+        ("subtitleScale", json!([100, 150, 200, 75]), &["a list", "percent", "from 10 to 1000"]),
+        ("subtitleBackgroundColor", json!(["080808BF", "000000FF", "00000000"]), &["a list", "RRGGBBAA"]),
         ("gotoPath", json!(["$HOME"]), &["a list", "full paths", "$NAME"]),
     ];
     let items = config["behaviour"].as_array().unwrap();

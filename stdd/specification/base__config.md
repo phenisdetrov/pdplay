@@ -36,6 +36,9 @@ The config is JSON. `behaviour` holds the settings below, `bind` the keys of the
 | `repeatRate` | whole numbers from 1 to 100 | 20 | how many times a second a held key does its action | interface__actions.md |
 | `messageTimeout` | whole numbers from 0 to 3600000 | 1000 | how long the panel shows the pressed key, in milliseconds | interface__panel.md |
 | `osdTimeout` | whole numbers from 0 to 3600000 | 1000 | how long the OSD is shown, in milliseconds | interface__osd.md |
+| `defaultSubtitle` | `true`, `false` | `true` | whether subtitles are visible at start | interface__subtitles.md |
+| `subtitleScale` | a list of whole numbers from 10 to 1000 | `[100, 150, 200, 75]` | the sizes of the subtitles, in percent | interface__subtitles.md |
+| `subtitleBackgroundColor` | a list of `RRGGBBAA` | `["080808BF", "000000FF", "00000000"]` | what is under the lines of the subtitles | interface__subtitles.md |
 | `gotoPath` | a list of full paths of folders, `$NAME` in them is a variable of the environment | `["$HOME"]` | the folders that `tree.goTo` goes to | interface__tree.md |
 | `resolveBy`, in `bind` | `scancode`, `xkb` | `scancode` | how a pressed key is recognized | interface__keys.md |
 

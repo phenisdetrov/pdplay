@@ -29,7 +29,7 @@ impl App {
     /// Empties the filter, which forgets everything about its line, and brings it to this.
     #[track_caller]
     pub fn set_line(&mut self, wanted: &str) {
-        self.keys("escape x f");
+        self.keys("escape lctrl+f f");
         let (line, is_back) = (wanted.trim_end_matches('<'), wanted.ends_with('<'));
         self.set_clipboard(&line.replace(['|', '[', ']'], ""));
         self.key("lctrl+v");

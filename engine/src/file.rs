@@ -3,7 +3,7 @@
 use crate::{
     description::Description,
     error::{Error, catch},
-    ffmpeg::{self, GiveCard},
+    ffmpeg::{self, GiveCard, TextTrack},
     image,
     picture::Picture,
     sound::{Sound, SoundFormat},
@@ -31,6 +31,7 @@ pub struct Opened {
     pub pictures: Option<Box<dyn Track<Picture>>>,
     pub sound: Option<Box<dyn Track<Sound>>>,
     pub cover: Option<Cover>,
+    pub subtitles: Option<TextTrack>,
 }
 
 /// Decodes the picture of a sound file, which may take long. `None` when that is not possible.
@@ -39,7 +40,7 @@ pub type Cover = Box<dyn FnOnce() -> Option<Picture> + Send>;
 impl Opened {
     pub fn image(picture: Picture) -> Self {
         let pictures = Some(Box::new(Still::new(picture)) as Box<_>);
-        Self { duration: None, sound_format: None, is_still: true, pictures, sound: None, cover: None }
+        Self { duration: None, sound_format: None, is_still: true, pictures, sound: None, cover: None, subtitles: None }
     }
 }
 

@@ -1066,8 +1066,8 @@ fn i__pressed_key_is_shown_in_place_of_time() {
         (VIDEO, "", "lshift+k", "shift+k: player.speedIncrease"),
         (VIDEO, "", "rshift+up", "shift+up: player.speedIncrease"),
         (VIDEO, "", ".", ".: player.frameForward"),
-        (VIDEO, "", "p", "p: all.panelModeCycle"),
-        (VIDEO, "", "o", "o: player.panelToggle"),
+        (VIDEO, "", "lshift+p", "shift+p: all.panelModeCycle"),
+        (VIDEO, "", "p", "p: player.panelToggle"),
         (VIDEO, "b", "l", "l: player.seekForward"),
         (VIDEO, "c", "escape", "escape: pipette.pipetteHide"),
         (VIDEO, "i", "i", "i: inspector.inspectorHide"),
@@ -1346,7 +1346,7 @@ fn i__hover_mode_ignores_everything_else() {
     }
 }
 
-// Given: the "toggle" mode from the start and after a switch, with the panel hidden; a window of the video's proportions; the key O pressed with
+// Given: the "toggle" mode from the start and after a switch, with the panel hidden; a window of the video's proportions; the key P pressed with
 // the cursor away from the panel and over it; the cursor held in both places for long; another file.
 // Expected: the panel is hidden until the key is pressed and then there at once, over the picture, until it is pressed
 // again. The cursor changes nothing, the buttons work while the panel is there, and the next file has it too.
@@ -1354,7 +1354,7 @@ fn i__hover_mode_ignores_everything_else() {
 fn i__toggle_mode_obeys_only_its_key() {
     let folder = Folder::new();
     ["a.mp4", "b.mp4"].iter().for_each(|name| folder.copy("video_larger_than_window.mp4", name));
-    for (config, start) in [(toggle(), ""), (always(), "p o"), (hover(), "p p o")] {
+    for (config, start) in [(toggle(), ""), (always(), "lshift+p p"), (hover(), "lshift+p lshift+p p")] {
         let mut app = Setup::new(launch_in(&folder.path(""), "a.mp4")).config(config).size(800.0, 600.0).start();
         start.split_whitespace().for_each(|key| app.key(key));
         let (inside, outside) = ((400.0, 580.0), (400.0, 300.0));
@@ -1370,7 +1370,7 @@ fn i__toggle_mode_obeys_only_its_key() {
         [(2.0, 2.0), (797.0, 597.0)].iter().for_each(|at| assert_color(hidden.at(*at), RED));
         for at in [inside, outside] {
             app.move_to(at);
-            app.key("o");
+            app.key("p");
             assert!(is_visible(&mut app));
             let shot = app.shot();
             [(2.0, 2.0), (797.0, 2.0), (2.0, 546.0), (797.0, 546.0)]
@@ -1378,7 +1378,7 @@ fn i__toggle_mode_obeys_only_its_key() {
                 .for_each(|at| assert_color(shot.at(*at), RED));
             stays(&mut app, true);
             app.move_to(at);
-            app.key("o");
+            app.key("p");
             assert!(!is_visible(&mut app));
         }
         stays(&mut app, false);
@@ -1386,7 +1386,7 @@ fn i__toggle_mode_obeys_only_its_key() {
         let was_playing = app.is_playing();
         app.click((20.0, 580.0));
         assert_eq!(app.is_playing(), was_playing, "nothing is there");
-        app.key("o");
+        app.key("p");
         app.click((20.0, 580.0));
         assert_ne!(app.is_playing(), was_playing);
         app.click((100.0, 580.0));
@@ -1428,13 +1428,13 @@ fn i__switch_to_toggle_mode_leaves_panel() {
     let with = |list: &str| bare(behaviour(&format!(r#"{{ "panelModeCycle": {list} }}"#)));
     let (over, beside) = ((640.0, 688.0), (640.0, 300.0));
     for (list, at, waits, keys, expected) in [
-        (r#"["always", "toggle"]"#, beside, 0.0, "p", true),
-        (r#"["hover", "toggle"]"#, beside, 0.0, "p", false),
-        (r#"["hover", "toggle"]"#, over, 0.35, "p", true),
-        (r#"["hover", "toggle"]"#, over, 0.2, "p", false),
-        (r#"["toggle", "always"]"#, beside, 0.0, "p p", true),
-        (r#"["toggle", "hover"]"#, beside, 0.0, "o p p", false),
-        (r#"["toggle"]"#, beside, 0.0, "o p", true),
+        (r#"["always", "toggle"]"#, beside, 0.0, "lshift+p", true),
+        (r#"["hover", "toggle"]"#, beside, 0.0, "lshift+p", false),
+        (r#"["hover", "toggle"]"#, over, 0.35, "lshift+p", true),
+        (r#"["hover", "toggle"]"#, over, 0.2, "lshift+p", false),
+        (r#"["toggle", "always"]"#, beside, 0.0, "lshift+p lshift+p", true),
+        (r#"["toggle", "hover"]"#, beside, 0.0, "p lshift+p lshift+p", false),
+        (r#"["toggle"]"#, beside, 0.0, "p lshift+p", true),
     ] {
         let mut app = App::open_with(VIDEO, with(list));
         app.move_to(at);
@@ -1447,21 +1447,21 @@ fn i__switch_to_toggle_mode_leaves_panel() {
     }
 }
 
-// Given: the other two modes, the key O pressed with the cursor away from the panel.
+// Given: the other two modes, the key P pressed with the cursor away from the panel.
 // Expected: the panel stays as it is.
 #[test]
 fn i__other_modes_ignore_key_of_toggle_mode() {
     for (config, expected) in [(always(), true), (hover(), false)] {
         let mut app = App::open_with(VIDEO, config);
         for _ in 0..2 {
-            app.key("o");
+            app.key("p");
             app.wait(0.4);
             assert_eq!(is_visible(&mut app), expected);
         }
     }
 }
 
-// Given: lists of one, two and three modes, and the key P pressed so often that each list is gone through more than
+// Given: lists of one, two and three modes, and the keys Shift+P pressed so often that each list is gone through more than
 // once while a video plays; the screens in all modes.
 // Expected: the first mode of the list is there at start, each press brings the next one, after the last one the first.
 // The panel is there in the mode "always" and stays in "toggle" after it, and the video plays on. The screens never
@@ -1482,7 +1482,7 @@ fn i__modes_are_those_of_config() {
         for mode in modes.iter().cycle().take(5) {
             was_visible = *mode == Always || *mode == Toggle && was_visible;
             assert_eq!((app.panel_mode(), is_visible(&mut app)), (*mode, was_visible), "{list}");
-            app.key("p");
+            app.key("lshift+p");
         }
         app.wait(0.5);
         assert_near(app.position(), 0.5, 0.03);
@@ -1492,12 +1492,12 @@ fn i__modes_are_those_of_config() {
         app.wait(0.5);
         for _ in 0..3 {
             assert!(!app.shot().has_drawing((0.0..WIDTH, PANEL..HEIGHT), SURFACE));
-            app.keys("o p");
+            app.keys("p lshift+p");
         }
     }
 
     // With nothing to switch to, the panel stays as it is.
     let mut app = App::open_with(VIDEO, bare(behaviour(r#"{ "panelModeCycle": ["toggle"] }"#)));
-    app.keys("o p");
+    app.keys("p lshift+p");
     assert!(is_visible(&mut app));
 }

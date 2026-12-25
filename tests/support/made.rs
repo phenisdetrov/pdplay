@@ -97,6 +97,7 @@ impl Made {
             pictures: Some(Box::new(self.track())),
             sound: None,
             cover: None,
+            subtitles: None,
         }
     }
 

@@ -11,7 +11,12 @@ use std::{
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    Play { config: Option<PathBuf>, path: Option<PathBuf> },
+    /// `subtitles` are the files that are given for this one.
+    Play {
+        config: Option<PathBuf>,
+        path: Option<PathBuf>,
+        subtitles: Vec<PathBuf>,
+    },
     WriteConfig(PathBuf),
     PrintConfig,
 }
@@ -27,11 +32,21 @@ impl Command {
             let Some(path) = next() else { return wrong(option, "A path to a config must follow") };
             (config, word) = (Some(PathBuf::from(path)), next());
         }
-        let Some(word) = word else { return Ok(Self::Play { config, path: None }) };
+        let Some(word) = word else { return Ok(Self::Play { config, path: None, subtitles: Vec::new() }) };
         let command = match word.to_str() {
             Some("play") => {
                 let Some(path) = next() else { return wrong(&word, "A path to a file must follow") };
-                Self::Play { config, path: Some(path.into()) }
+                let mut subtitles = Vec::new();
+                if let Some(word) = next() {
+                    if word != "subtitle" {
+                        return wrong(&word, "This argument is one too many, only \"subtitle PATH\" may follow");
+                    }
+                    subtitles.extend(std::iter::from_fn(&mut next).map(PathBuf::from));
+                    if subtitles.is_empty() {
+                        return wrong(&word, "A path to a file with subtitles must follow");
+                    }
+                }
+                Self::Play { config, path: Some(path.into()), subtitles }
             }
             Some("config") if config.is_some() => return wrong(&word, "This command does not take -c"),
             Some("config") => {

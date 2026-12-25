@@ -14,10 +14,11 @@ pub use output::{Render, SoundOutput, SystemOutput};
 use crate::{
     bitrate::{Bitrate, Point},
     error::Error,
-    ffmpeg::GiveCard,
+    ffmpeg::{GiveCard, TextTrack},
     file::{self, Held, Opened, Stop},
     picture::Picture,
     sound::{Sound, SoundFormat},
+    subtitles::Subtitles,
     track::{Advance, Missing, Piece},
 };
 use clock::Clock;
@@ -57,6 +58,7 @@ pub struct Player {
     has_pictures: bool,
     has_sound: bool,
     is_still: bool,
+    subtitles: Option<TextTrack>,
     stop: Stop,
 }
 
@@ -296,7 +298,7 @@ impl Player {
         time: Time,
         stop: &Stop,
     ) -> Result<Self, Error> {
-        let Opened { duration, sound_format, is_still, pictures, sound, cover } = opened;
+        let Opened { duration, sound_format, is_still, pictures, sound, cover, subtitles } = opened;
         let (has_pictures, has_sound) = (pictures.is_some(), sound.is_some());
         let format = sound_format.unwrap_or(SoundFormat { rate: 48000, channels: 1 });
         let shared = Arc::new(Shared {
@@ -324,7 +326,8 @@ impl Player {
             end: Condvar::new(),
             time,
         });
-        let player = Self { shared: shared.clone(), duration, has_pictures, has_sound, is_still, stop: stop.clone() };
+        let player =
+            Self { shared: shared.clone(), duration, has_pictures, has_sound, is_still, subtitles, stop: stop.clone() };
         let pictures = pictures.unwrap_or(Box::new(Missing));
         reader::start(&shared, PICTURES, pictures, |state| &mut state.film, |advance| advance)?;
         let sound = sound.unwrap_or(Box::new(Missing));
@@ -365,6 +368,15 @@ impl Player {
     /// Whether the file is one picture without sound.
     pub fn is_still(&self) -> bool {
         self.is_still
+    }
+
+    pub fn has_subtitles(&self) -> bool {
+        self.subtitles.is_some()
+    }
+
+    /// Those of the file itself. They are read from the first call on.
+    pub fn subtitles(&self) -> Option<&Arc<Subtitles>> {
+        self.subtitles.as_ref().map(|track| track.read(&self.stop))
     }
 
     // ---- what is there now

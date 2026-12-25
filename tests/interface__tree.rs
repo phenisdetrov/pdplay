@@ -169,7 +169,8 @@ fn i__tree_opens_in_folder_of_file() {
 fn i__tree_opens_in_working_directory_without_folder() {
     let folder = Folder::with(&["wd/a.mp4", "wd/b/"]);
     for path in [None, Some("no/such.mp4".into()), Some("/no/such.mp4".into())] {
-        let mut app = Setup::new(Launch { wd: folder.path("wd"), path }).config(all_items()).start();
+        let mut app =
+            Setup::new(Launch { wd: folder.path("wd"), path, subtitles: Vec::new() }).config(all_items()).start();
         app.go("tab");
         assert_eq!((app.folder(), app.names().join(" ")), (folder.path("wd"), "b a.mp4".to_owned()));
         let log = app.screen(|screen, _, _| screen.log());
@@ -236,7 +237,7 @@ fn i__go_to_goes_through_folders() {
     assert_eq!(app.tree(|tree| tree.parent_names().collect::<Vec<_>>().join(" ")), "beside films home wd");
     app.keys("down f 2 escape g");
     assert_eq!((app.folder(), app.names().join(" ")), (home.clone(), "2".to_owned()));
-    app.go("x up right");
+    app.go("lctrl+f up right");
     assert_eq!(app.folder(), home.join("1"));
     app.go("g");
     assert_eq!((app.folder(), app.selected().as_deref()), (home.clone(), Some("1")));
@@ -325,7 +326,7 @@ fn i__content_filter_goes_through_list() {
             assert_eq!(filtered(&mut app), (*filter, names.to_owned()));
             assert_eq!(app.tree(|tree| tree.parent_names().collect::<Vec<_>>().join(" ")), above);
             assert_eq!((app.folder(), app.selected().as_deref()), (folder.path("wd"), Some("b.flac")));
-            app.key("s");
+            app.key("lshift+f");
         }
 
         let second = list[1 % list.len()];
@@ -345,9 +346,9 @@ fn i__content_filter_goes_through_list() {
     app.keys("tab f a escape");
     for names in ["a.txt b.flac", "b.flac", "a.txt b.flac"] {
         assert_eq!(filtered(&mut app).1, names);
-        app.key("s");
+        app.key("lshift+f");
     }
-    app.key("x");
+    app.key("lctrl+f");
     assert_eq!(filtered(&mut app).1, items(OnlyCapable).0);
 }
 
@@ -565,7 +566,7 @@ fn i__selection_stays_on_its_item() {
     becomes(&mut app, "ab bb", "bb");
     make("aab");
     becomes(&mut app, "aab ab bb", "bb");
-    app.key("x");
+    app.key("lctrl+f");
     ["a", "x", "aab", "ab", "bb"].into_iter().for_each(delete);
     app.expect_names(&[]);
     assert_eq!(app.selected(), None);
@@ -594,7 +595,7 @@ fn i__selection_stays_when_content_filter_changes() {
         app.key("tab");
         app.select(name);
         for (selected, count) in [(visible, 6), (capable, 4), (capable, 7)] {
-            app.key("s");
+            app.key("lshift+f");
             app.wait_until(|app| app.names().len() == count);
             app.wait_for_changes();
             assert_eq!(app.selected().as_deref(), Some(selected), "{name}, {count}");
@@ -871,7 +872,7 @@ fn i__filter_is_reset_by_what_leaves_the_list() {
     folder.copy(SILENT, "b/b.mp4");
     let drop = folder.path("b/b.mp4");
     let doings: [(&dyn Fn(&mut App), &[&str]); 6] = [
-        (&|app| app.go("x"), &["b", "a", "b.mp4"]),
+        (&|app| app.go("lctrl+f"), &["b", "a", "b.mp4"]),
         (&|app| app.keys("down enter tab"), &["b", "a", "b.mp4"]),
         (&|app| app.drop_files((640.0, 360.0), std::slice::from_ref(&drop)), &["b", "a", "b.mp4"]),
         (&|app| app.go("right"), &["x"]),
@@ -915,7 +916,7 @@ fn i__rename_gives_typed_name() {
     let before = app.names();
     for (name, line) in names.into_iter().chain([("link.l", "[link].l")]) {
         app.select(name);
-        for keys in ["escape", "enter", "x escape"] {
+        for keys in ["escape", "enter", "lctrl+f escape"] {
             app.key("r");
             assert_eq!((app.place(), app.line().as_str()), (Place::Rename, line));
             app.keys(keys);
@@ -951,14 +952,14 @@ fn i__rename_gives_typed_name() {
     app.keys("r m enter");
     assert!(folder.path("m.l").is_symlink());
 
-    app.keys("x f a . t escape");
+    app.keys("lctrl+f f a . t escape");
     assert_eq!(app.names(), ["a.tar.gz"]);
     app.keys("r b enter");
     assert_eq!((app.names().len(), app.selected()), (0, None));
     assert!(folder.path("b.gz").exists());
     app.key("r");
     assert_eq!(app.place(), Place::Tree);
-    app.key("x");
+    app.key("lctrl+f");
 
     app.select("none");
     app.move_to((700.0, 300.0));
@@ -1213,7 +1214,7 @@ fn i__taken_name_is_asked_about() {
         assert_eq!(fs::read_to_string(folder.path(taken)).unwrap(), taken);
         let trashed = app.own.path("data/Trash/files").join(taken);
         assert!(is_there(&trashed) && (taken != "full" || trashed.join("inside").exists()), "{taken}");
-        app.key("x");
+        app.key("lctrl+f");
         app.wait_for_changes();
         assert_eq!(app.names().iter().filter(|name| *name == taken).count(), 1);
     }
@@ -1339,7 +1340,7 @@ fn i__no_leaves_everything_as_it_was() {
     for no in ["n", "escape"] {
         app.key("d");
         let asked = app.shot();
-        app.keys("x up down left right space f r d tab x backspace");
+        app.keys("lctrl+f up down left right space f r d tab lctrl+f backspace");
         assert!(is_same(&mut app, &asked));
         assert_eq!(app.told().as_deref(), Some("move b to trash?"));
         app.key(no);

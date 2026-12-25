@@ -97,6 +97,7 @@ pub fn open(held: &Arc<Held>, format: Format) -> Result<Opened, Error> {
         pictures: Some(Box::new(Streamed::new(frames, Lead::default()))),
         sound: None,
         cover: None,
+        subtitles: None,
     })
 }
 

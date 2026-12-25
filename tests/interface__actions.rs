@@ -49,17 +49,17 @@ fn i__player_is_on_its_default_keys() {
         app.key(key);
         assert_eq!(app.volume(), volume, "{key}");
     }
-    app.keys("k k v");
+    app.keys("k k lctrl+m");
     assert_eq!(app.volume(), 100.0);
     app.key("m");
     assert!(app.settings().is_muted);
     for mode in [Mode::Always, Mode::Hover, Mode::Toggle] {
-        app.key("p");
+        app.key("lshift+p");
         assert_eq!(app.panel_mode(), mode);
     }
     // The mode before has left it hidden.
     for is_there in [true, false] {
-        app.key("o");
+        app.key("p");
         assert_eq!(app.read(|player, cx| player.panel().read(cx).is_visible()), is_there);
     }
     for is_there in [true, false] {
@@ -123,7 +123,7 @@ fn i__screen_and_quitting_are_on_their_default_keys() {
     app.key("lctrl+c");
     let log = app.screen(|screen, _, _| screen.log());
     assert_eq!(app.clipboard(), Some(log));
-    app.key("p");
+    app.key("lshift+p");
     assert_eq!(app.panel_mode(), Mode::Always);
 
     // The file, and what is pressed before the key.
@@ -176,15 +176,15 @@ fn i__tree_is_on_its_default_keys() {
     app.let_go("escape");
     assert_eq!(app.place(), Place::Tree);
     app.expect_names(&["video.mp4"]);
-    app.key("x");
+    app.key("lctrl+f");
     app.expect_names(&["a", "b", "video.mp4"]);
     folder.write(".hidden", "");
     folder.write("c.txt", "");
     for names in [&["a", "b", "c.txt", "video.mp4"][..], &["a", "b", "video.mp4"]] {
-        app.key("s");
+        app.key("lshift+f");
         app.expect_names(names);
     }
-    app.key("s");
+    app.key("lshift+f");
     app.expect_names(&["a", "b", ".hidden", "c.txt", "video.mp4"]);
     [".hidden", "c.txt"].iter().for_each(|name| std::fs::remove_file(folder.path(name)).unwrap());
     app.expect_names(&["a", "b", "video.mp4"]);
@@ -385,12 +385,12 @@ fn i__keys_type_into_filter_and_name() {
     (0..2).for_each(|_| app.hold("x"));
     app.let_go("x");
     assert_eq!(app.line(), "ptrmhjkl fF1!xxx|");
-    app.keys("escape x r p t d g n y tab space f1 up lctrl+b");
+    app.keys("escape lctrl+f r p t d g n y tab space f1 up lctrl+b");
     assert_eq!(app.line(), "ptdgny |.opus");
     app.keys("lctrl+left x");
     assert_eq!(app.line(), "x|ptdgny .opus");
     assert_eq!(look(&mut app), before);
-    app.keys("escape p t");
+    app.keys("escape lshift+p t");
     let after = look(&mut app);
     assert!(after.0 != before.0 && after.1 != before.1);
 
@@ -427,7 +427,7 @@ fn i__binding_of_place_goes_before_all() {
 // always works.
 #[test]
 fn i__action_without_use_does_nothing() {
-    let (volume, seeking) = (["k", "v", "j"], ["l", "h", "lshift+l", "lshift+h"]);
+    let (volume, seeking) = (["k", "lctrl+m", "j"], ["l", "h", "lshift+l", "lshift+h"]);
     let (steps, others) = ([".", ","], ["space", "r", "lshift+k", "lshift+j"]);
     let everything = [&volume[..], &seeking, &steps, &others].concat();
     for (name, useless) in [
@@ -464,7 +464,7 @@ fn i__held_key_repeats_only_some_actions() {
         places.iter().for_each(|place| app.let_go(place));
     };
     let mut app = App::open(LONG_AUDIO);
-    ["space", "r", "m", "p"].iter().for_each(|key| hold(&mut app, key));
+    ["space", "r", "m", "lshift+p"].iter().for_each(|key| hold(&mut app, key));
     assert!(!app.is_playing() && app.settings().repeats && app.settings().is_muted);
     assert_eq!(app.panel_mode(), Mode::Toggle);
     for (places, seconds) in [("l", 12.0), ("h", 0.0), ("lshift+l", 40.0), ("lshift+h", 0.0)] {
@@ -729,13 +729,13 @@ fn i__reset_volume_is_that_of_config() {
             if is_muted {
                 app.key("m");
             }
-            for keys in ["k k k v", "j v", "v"] {
+            for keys in ["k k k lctrl+m", "j lctrl+m", "lctrl+m"] {
                 app.keys(keys);
                 assert_eq!((app.volume(), app.settings().is_muted), (expected, is_muted), "{list} {keys}");
             }
             app.click((900.0, PANEL + 32.0));
             assert_ne!(app.volume(), expected);
-            app.key("v");
+            app.key("lctrl+m");
             assert_eq!(app.volume(), expected);
         }
     }
@@ -911,7 +911,7 @@ fn i__listed_bindings_are_added_to_default_ones() {
             check(key, plays, speed, volume);
         }
         assert_eq!(app.position(), 0.0);
-        app.keys("l p");
+        app.keys("l lshift+p");
         assert!(app.position() > 0.0 && app.panel_mode() == Mode::Toggle, "{bind}");
 
         let mut app = App::open_with(MISSING, bound("xkb", &bind));
@@ -932,7 +932,7 @@ fn i__clear_leaves_only_listed_bindings() {
         assert_eq!(app.is_playing(), !works);
         let state = |app: &mut App| (app.is_playing(), app.settings(), app.position(), app.panel_mode());
         let before = state(&mut app);
-        app.keys("space r l right lshift+l lshift+k k up m p");
+        app.keys("space r l right lshift+l lshift+k k up m lshift+p");
         assert_eq!(state(&mut app), before);
     }
 }
@@ -947,7 +947,7 @@ fn i__action_bound_to_null_has_no_keys() {
         { "all.panelModeCycle": null }, { "tree.treeHide": null }]"#;
     for bind in [format!(r#""clear": false, {list}"#), list.to_owned()] {
         let mut app = App::open_with(VIDEO, bound("xkb", &bind));
-        app.keys("down space k up tab p");
+        app.keys("down space k up tab lshift+p");
         assert!(app.is_playing() && !app.has_tree(), "{bind}");
         assert_eq!((app.volume(), app.panel_mode()), (98.0, Mode::Always), "{bind}");
         app.keys("r m");

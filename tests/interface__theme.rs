@@ -210,7 +210,7 @@ fn i__every_part_has_color_of_theme() {
         themes.rotate_left(theme);
         let config = Config { theme: themes, tree_content_filter: filter, ..always() };
         let path = (!name.is_empty()).then(|| name.into());
-        let mut app = Setup::new(Launch { wd: folder.path("all"), path }).config(config).start();
+        let mut app = Setup::new(Launch { wd: folder.path("all"), path, subtitles: Vec::new() }).config(config).start();
         // Until the files around the open one are found.
         app.wait_for_changes();
         act(&mut app);

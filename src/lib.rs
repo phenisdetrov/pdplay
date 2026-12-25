@@ -17,6 +17,7 @@ pub mod pipette;
 pub mod rows;
 pub mod screen;
 pub mod sheet;
+pub mod subtitles;
 pub mod terminal;
 pub mod theme;
 pub mod tree;

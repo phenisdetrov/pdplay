@@ -10,6 +10,7 @@ use super::{
     pictures::{Pictures, heif_image},
     seams,
     sounds::{self, Sounds},
+    text::TextTrack,
 };
 use crate::{
     error::Error,
@@ -44,6 +45,7 @@ pub fn open(held: &Arc<Held>, card: GiveCard, stop: &Stop) -> Result<Opened, Err
         return Ok(Opened::image(heif_image(&whole)?));
     }
     let cover = if whole.info.has_pictures == 0 { describe::cover(&whole) } else { None };
+    let subtitles = TextTrack::of(held, &whole);
     // To ffmpeg a file whose time starts over in the middle is only its first part.
     let parts = find_parts(held.path(), &whole, &open);
     let is_joined = parts.len() > 1;
@@ -86,7 +88,7 @@ pub fn open(held: &Arc<Held>, card: GiveCard, stop: &Stop) -> Result<Opened, Err
     });
     let cover =
         cover.filter(|_| pictures.is_none()).map(|data| Box::new(move || image::decode_cover(&data).ok()) as Cover);
-    Ok(Opened { duration, sound_format, is_still, pictures, sound, cover })
+    Ok(Opened { duration, sound_format, is_still, pictures, sound, cover, subtitles })
 }
 
 /// The parts of a file whose time starts over, and what is in each.

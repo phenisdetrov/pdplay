@@ -5,11 +5,11 @@
 
 use std::{
     env,
-    ffi::OsString,
+    ffi::OsStr,
     fs, io,
     io::{Read, Write},
     os::unix::{
-        ffi::{OsStrExt, OsStringExt},
+        ffi::OsStrExt,
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
@@ -22,6 +22,8 @@ pub struct Launch {
     pub wd: PathBuf,
     /// As it was given.
     pub path: Option<PathBuf>,
+    /// The files with subtitles that are given for it.
+    pub subtitles: Vec<PathBuf>,
 }
 
 /// What launching with another file does while the player is open.
@@ -44,8 +46,9 @@ impl Launch {
         let made = |entry: fs::DirEntry| Some((entry.metadata().ok()?.modified().ok()?, entry.path()));
         let mut sockets: Vec<_> = entries.flatten().filter_map(made).collect();
         sockets.sort();
-        // A path has no zero bytes, so one can stand between the two.
-        let message = [self.wd.as_os_str().as_bytes(), path.as_os_str().as_bytes()].join(&0);
+        // A path has no zero bytes, so one can stand between them.
+        let paths = [&self.wd, path].into_iter().chain(&self.subtitles);
+        let message = paths.map(|path| path.as_os_str().as_bytes()).collect::<Vec<_>>().join(&0);
         sockets.iter().rev().any(|(_, socket)| match UnixStream::connect(socket) {
             Ok(mut stream) => stream.write_all(&message).is_ok(),
             Err(error) => {
@@ -58,11 +61,9 @@ impl Launch {
         })
     }
 
-    fn of_message(mut message: Vec<u8>) -> Option<Self> {
-        let end = message.iter().position(|byte| *byte == 0)?;
-        let path = OsString::from_vec(message.split_off(end + 1));
-        message.truncate(end);
-        Some(Self { wd: OsString::from_vec(message).into(), path: Some(path.into()) })
+    fn of_message(message: &[u8]) -> Option<Self> {
+        let mut paths = message.split(|byte| *byte == 0).map(|path| PathBuf::from(OsStr::from_bytes(path)));
+        Some(Self { wd: paths.next()?, path: Some(paths.next()?), subtitles: paths.collect() })
     }
 }
 
@@ -80,7 +81,7 @@ impl Listener {
             for mut stream in socket.incoming().flatten() {
                 let mut message = Vec::new();
                 if stream.read_to_end(&mut message).is_ok() {
-                    Launch::of_message(message).into_iter().for_each(&take);
+                    Launch::of_message(&message).into_iter().for_each(&take);
                 }
             }
         })?;

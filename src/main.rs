@@ -12,7 +12,10 @@ use pdplay::{
     terminal::{self, Command, Message},
     window::{PlayerWindow, initial_settings},
 };
-use pdplay_engine::playback::{Player, SystemOutput};
+use pdplay_engine::{
+    playback::{Player, SystemOutput},
+    subtitles::Subtitles,
+};
 use std::{
     cell::RefCell,
     env, fs,
@@ -36,10 +39,20 @@ fn main() -> ExitCode {
 /// The inner result tells whether stdout still leads anywhere.
 fn run(command: Command) -> Result<io::Result<()>, Message> {
     match command {
-        Command::Play { config, path } => {
+        Command::Play { config, path, subtitles } => {
             let variable = |name: &str| env::var_os(name);
             let config = Config::load(config.as_deref(), &config::places(variable), variable)?;
-            play(Launch { wd: env::current_dir().unwrap_or_default(), path }, config).map(Ok)
+            let wd = env::current_dir().unwrap_or_default();
+            for path in &subtitles {
+                Subtitles::read(&wd.join(path)).map_err(|error| {
+                    Message::error(
+                        "SUBTITLES",
+                        path.to_string_lossy(),
+                        format!("They cannot be read: {}", error.returned),
+                    )
+                })?;
+            }
+            play(Launch { wd, path, subtitles }, config).map(Ok)
         }
         Command::WriteConfig(path) => {
             let who = path.to_string_lossy();

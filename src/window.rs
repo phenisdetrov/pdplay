@@ -16,6 +16,7 @@ use crate::{
     pipette::{self, Pipette},
     screen::Screen,
     sheet::Sheet,
+    subtitles::SubtitlesView,
     theme::Colors,
     tree::{self, Mode, Tree, moved},
 };
@@ -28,6 +29,7 @@ use pdplay_engine::{
     file::Stop,
     picture::Picture,
     playback::{Player, Settings, Step},
+    subtitles::{Entry, Subtitles},
 };
 use std::{
     path::{Path, PathBuf},
@@ -67,6 +69,8 @@ enum Layer {
 struct Drawn {
     picture: Option<Arc<Picture>>,
     panel: Option<Shown>,
+    /// The entries on the screen, for each file with subtitles.
+    subtitles: Vec<Vec<Arc<Entry>>>,
     /// Whether there is a picture or one is still to come.
     has_pictures: bool,
     /// Whether they will change without the user.
@@ -102,6 +106,7 @@ pub struct PlayerWindow {
 
     picture: Entity<PictureView>,
     panel: Entity<Panel>,
+    subtitles: SubtitlesView,
     /// While the bitrate is switched on, also when the open file has none.
     strip: Option<Strip>,
     /// For the open file.
@@ -113,6 +118,8 @@ pub struct PlayerWindow {
     content_filter: usize,
     theme: usize,
     background: usize,
+    subtitle_scale: usize,
+    subtitle_ground: usize,
 
     keyboard: Keyboard,
     /// What has the keyboard while a file is open and nothing else is over it.
@@ -166,6 +173,7 @@ impl PlayerWindow {
             drawn: Drawn::default(),
             picture: cx.new(|_| PictureView::new(config.background[0])),
             panel: cx.new(|_| Panel::new(config.panel_mode_cycle[0], config.panel_active_on_startup)),
+            subtitles: SubtitlesView::new(config.has_subtitles, config.subtitle_scale[0], config.subtitle_ground[0]),
             strip: None,
             inspector: None,
             tree: None,
@@ -173,6 +181,8 @@ impl PlayerWindow {
             content_filter: 0,
             theme: 0,
             background: 0,
+            subtitle_scale: 0,
+            subtitle_ground: 0,
             keyboard: Keyboard::new(config.resolve_by),
             over_file: Place::Player,
             pressed_in: Place::Player,
@@ -232,7 +242,7 @@ impl PlayerWindow {
 
     /// Opens a file in the place of what is in the window.
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_launch(Launch { wd: self.launch.wd.clone(), path: Some(path) }, window, cx);
+        self.open_launch(Launch { wd: self.launch.wd.clone(), path: Some(path), subtitles: Vec::new() }, window, cx);
     }
 
     fn open_launch(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
@@ -256,6 +266,7 @@ impl PlayerWindow {
         }
         self.panel.update(cx, |panel, cx| panel.let_go(None, cx));
         self.picture.update(cx, |picture, _| picture.start_anew());
+        self.subtitles.let_go();
         self.strip = self.strip.take().map(|_| Strip::new(self.config.bitrate_unit));
         (self.inspector, self.aim) = (None, None);
         self.drawn = Drawn::default();
@@ -393,6 +404,29 @@ impl PlayerWindow {
         self.tree.as_ref()
     }
 
+    pub fn subtitles(&self) -> &SubtitlesView {
+        &self.subtitles
+    }
+
+    /// The files whose subtitles are shown.
+    fn files_with_subtitles(&self) -> Vec<Arc<Subtitles>> {
+        match &self.content {
+            Content::File(Playing { player, subtitles, .. }) if self.has_subtitles() && self.subtitles.is_visible => {
+                if subtitles.is_empty() {
+                    player.subtitles().into_iter().cloned().collect()
+                } else {
+                    subtitles.clone()
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn has_subtitles(&self) -> bool {
+        let Content::File(Playing { player, subtitles, .. }) = &self.content else { return false };
+        !player.is_still() && (player.has_subtitles() || !subtitles.is_empty())
+    }
+
     fn has_timeline(&self) -> bool {
         self.player().is_some_and(|player| !player.is_still())
     }
@@ -514,9 +548,10 @@ impl PlayerWindow {
         if let Some(tree) = &self.tree {
             tree.update(cx, |tree, cx| tree.drag(event.position, window, cx));
         }
+        let moves_subtitles = self.subtitles.drag(event.position, &self.files_with_subtitles(), window, cx);
         self.move_cursor(Some(event.position), window, cx);
         let moves_picture = self.holds(MouseButton::Middle, Layer::Picture);
-        let is_followed = moves_picture || self.tree.is_some() || self.over_file == Place::Pipette;
+        let is_followed = moves_picture || moves_subtitles || self.tree.is_some() || self.over_file == Place::Pipette;
         if is_followed || self.look(window, cx).panel != self.drawn.panel {
             cx.notify();
         }
@@ -527,6 +562,7 @@ impl PlayerWindow {
         self.held.clear();
         self.panel.update(cx, |panel, cx| panel.let_go(self.player(), cx));
         self.picture.update(cx, |picture, _| picture.let_go());
+        self.subtitles.let_go();
         if let Some(tree) = &self.tree {
             tree.update(cx, |tree, _| tree.let_go());
         }
@@ -557,11 +593,10 @@ impl PlayerWindow {
             (Layer::Picture, MouseButton::Middle, _) => {
                 self.picture.update(cx, |picture, _| picture.press(on_screen(position, window)));
             }
-            (Layer::Picture, MouseButton::Left, _) => {
-                if let Some(told) = self.copy_color(window, cx) {
-                    self.tell(told, cx);
-                }
-            }
+            (Layer::Picture, MouseButton::Left, _) => match self.copy_color(window, cx) {
+                Some(told) => self.tell(told, cx),
+                None => self.subtitles.grab(position),
+            },
             (Layer::Panel, _, Content::File(Playing { player, .. })) => {
                 self.panel.update(cx, |panel, _| panel.press(button, player));
             }
@@ -586,6 +621,7 @@ impl PlayerWindow {
             (Layer::Picture, _) if button == MouseButton::Middle => {
                 self.picture.update(cx, |picture, _| picture.release(on_screen(position, window)));
             }
+            (Layer::Picture, _) if button == MouseButton::Left => self.subtitles.let_go(),
             (Layer::Panel, Content::File(Playing { player, .. })) => {
                 let initial = initial_settings(&self.config);
                 let asked = self.panel.update(cx, |panel, cx| panel.release(button, player, initial, cx));
@@ -845,6 +881,19 @@ impl PlayerWindow {
             Action::BitrateGraphToggle if self.has_timeline() => {
                 self.strip = if self.strip.is_some() { None } else { Some(Strip::new(self.config.bitrate_unit)) };
             }
+            Action::SubtitleToggle if self.has_subtitles() => {
+                self.subtitles.is_visible = !self.subtitles.is_visible;
+                told = Some(format!("Subtitles are {}", if self.subtitles.is_visible { "ON" } else { "OFF" }));
+            }
+            Action::SubtitleScaleCycle if self.has_subtitles() => {
+                self.subtitles.scale = *next(&self.config.subtitle_scale, &mut self.subtitle_scale)?;
+                told = Some(format!("Subtitle scale: {:.0}", self.subtitles.scale * 100.0));
+            }
+            Action::SubtitleGroundCycle if self.has_subtitles() => {
+                self.subtitles.ground = *next(&self.config.subtitle_ground, &mut self.subtitle_ground)?;
+                told = Some(format!("Subtitle background: {:08X}", self.subtitles.ground));
+            }
+            Action::SubtitlePlaceReset if self.has_subtitles() => self.subtitles.reset_places(),
             Action::Previous => self.neighbours.update(cx, |neighbours, cx| neighbours.go(-1, cx)),
             Action::Next => self.neighbours.update(cx, |neighbours, cx| neighbours.go(1, cx)),
             // The player ends with its window.
@@ -963,11 +1012,13 @@ impl PlayerWindow {
     fn look(&self, window: &Window, cx: &App) -> Drawn {
         let Some(player) = self.player() else { return Drawn::default() };
         // Asked first: what changes for the last time after this is looked at once more.
-        let is_changing = player.is_changing();
+        let (is_changing, files, position) = (player.is_changing(), self.files_with_subtitles(), player.position());
+        let is_changing = is_changing || files.iter().any(|file| file.is_coming(position));
+        let subtitles = files.iter().map(|file| file.at(position)).collect();
         let neighbours = self.neighbours.read(cx).are_there;
         let panel = self.panel.read(cx).shown(player, neighbours, self.message(), window);
         let (picture, has_pictures) = (player.picture(), player.has_pictures());
-        Drawn { picture, panel, has_pictures, is_changing }
+        Drawn { picture, panel, subtitles, has_pictures, is_changing }
     }
 
     /// Draws the window again only if something in it has changed by itself.
@@ -983,6 +1034,7 @@ impl PlayerWindow {
                 (now, drawn) => now.is_none() && drawn.is_none(),
             };
             let is_same = is_same && now.has_pictures == player.drawn.has_pictures;
+            let is_same = is_same && now.subtitles == player.drawn.subtitles;
             // The bitrate moves all the time.
             if !is_same || now.panel != player.drawn.panel || player.strip().is_some() || !now.is_changing {
                 cx.notify();
@@ -1012,7 +1064,11 @@ impl PlayerWindow {
             let place = self.place(window, cx);
             self.picture.update(cx, |view, cx| view.show(picture, place, window, cx));
         }
-        if let Content::File(Playing { player, held }) = &self.content {
+        let panel = self.panel.read(cx);
+        let below = px(if panel.is_visible() { panel.height() } else { 0.0 });
+        let files = self.files_with_subtitles();
+        self.subtitles.show(&files, &self.drawn.subtitles, below, window, cx);
+        if let Content::File(Playing { player, held, .. }) = &self.content {
             if self.over_file == Place::Inspector && self.inspector.is_none() {
                 let path = self.launch.path.as_deref().and_then(|path| path.file_name());
                 let (name, duration) = (path.unwrap_or_default().to_string_lossy().into_owned(), player.duration());
@@ -1043,6 +1099,7 @@ impl PlayerWindow {
             strip.paint(colors, window, cx);
             above = bitrate::HEIGHT;
         }
+        self.subtitles.paint(window, cx);
         if let Some(inspector) = &self.inspector {
             let below = self.panel.read(cx).height();
             inspector.update(cx, |inspector, cx| inspector.paint((above, below), colors, window, cx));

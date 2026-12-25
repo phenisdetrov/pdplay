@@ -50,6 +50,16 @@ int pd_input_seek(PdInput *input, double seconds);
 int pd_input_keyframe(const PdInput *input, double seconds);
 void pd_packet_free(AVPacket *packet);
 
+// ---- text.c: the text of the subtitles that a file has
+
+// The one that the file wants to be shown, else the first, below 0 for none.
+int pd_text_stream(const PdInput *input);
+// Its text is that of an MP4, otherwise that of an SRT.
+int pd_text_is_of_mp4(const PdInput *input, int stream);
+// Leaves out everything else where that makes reading faster.
+void pd_text_only(PdInput *input, int stream);
+const uint8_t *pd_packet_data(const AVPacket *packet, int *size);
+
 // ---- describe.c: what a file says about itself
 
 enum { PD_IN_VIDEO = 0, PD_IN_AUDIO, PD_IN_SUBTITLES, PD_IN_ATTACHMENT, PD_IN_DATA, PD_IN_IMAGE };

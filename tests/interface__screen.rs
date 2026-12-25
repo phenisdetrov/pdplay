@@ -11,7 +11,7 @@ const VALUES: (f32, f32) = (ERROR.0 + 108.0, ERROR.0 + 332.0);
 const ERROR_PLACE: (f32, f32) = (ERROR.1 + 257.0, ERROR.1 + 360.0);
 
 fn launch(wd: &str, path: &str) -> Launch {
-    Launch { wd: wd.into(), path: Some(path.into()) }
+    Launch { wd: wd.into(), path: Some(path.into()), subtitles: Vec::new() }
 }
 
 #[track_caller]
@@ -233,7 +233,7 @@ fn i__copied_log_shows_check_mark() {
 #[test]
 fn i__screen_gets_smaller_in_small_window() {
     let broken = launch_in(&media(""), "missing.mp4");
-    for (width, launch) in [(776.0, Launch { wd: media(""), path: None }), (736.0, broken)] {
+    for (width, launch) in [(776.0, Launch { wd: media(""), path: None, subtitles: Vec::new() }), (736.0, broken)] {
         for (window, scale) in [((width / 2.0, 700.0), 0.5), ((1280.0, 392.0 * 0.75), 0.75), ((width, 392.0), 1.0)] {
             let shot = Setup::new(launch.clone()).size(window.0, window.1).start().shot();
             let (left, top) = ((window.0 - width * scale) / 2.0, (window.1 - 392.0 * scale) / 2.0);

@@ -106,7 +106,7 @@ pub fn all_items() -> Config {
 
 /// What the player gets when it is launched in this folder with this path.
 pub fn launch_in(folder: &Path, path: &str) -> Launch {
-    Launch { wd: folder.to_owned(), path: Some(path.into()) }
+    Launch { wd: folder.to_owned(), path: Some(path.into()), subtitles: Vec::new() }
 }
 
 /// Without the graphics card, everything goes as on a computer whose card does not decode.
@@ -149,7 +149,7 @@ impl Setup {
 
     /// Of a file from tests/media.
     pub fn of(name: &str) -> Self {
-        Self::new(Launch { wd: media(""), path: Some(media(name)) })
+        Self::new(Launch { wd: media(""), path: Some(media(name)), subtitles: Vec::new() })
     }
 
     pub fn config(self, config: Config) -> Self {
@@ -277,12 +277,12 @@ impl App {
     }
 
     pub fn without_file() -> Self {
-        Setup::new(Launch { wd: "/home/user".into(), path: None }).start()
+        Setup::new(Launch { wd: "/home/user".into(), path: None, subtitles: Vec::new() }).start()
     }
 
     /// The error screen, as if `function` had returned this.
     pub fn failed(returned: &str) -> Self {
-        Self::failed_at(Launch { wd: "/home/user".into(), path: Some("a.mp4".into()) }, returned)
+        Self::failed_at(Launch { wd: "/home/user".into(), path: Some("a.mp4".into()), subtitles: Vec::new() }, returned)
     }
 
     pub fn failed_at(launch: Launch, returned: &str) -> Self {

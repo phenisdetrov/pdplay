@@ -14,6 +14,7 @@ mod interface__panel;
 mod interface__picture;
 mod interface__pipette;
 mod interface__screen;
+mod interface__subtitles;
 mod interface__theme;
 mod interface__tree;
 mod interface__window;

@@ -6,6 +6,7 @@ links = "pdplay_ffmpeg"
 
 [dependencies]
 cpal = "=0.18.2"
+encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "pnm", "qoi"] }
 flate2 = "1"
 kamadak-exif = "0.6.2"

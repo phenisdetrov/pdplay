@@ -13,5 +13,6 @@ mod profile;
 pub mod sound;
 mod still;
 pub mod stream;
+pub mod subtitles;
 pub mod track;
 pub mod turn;

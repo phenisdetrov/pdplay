@@ -162,7 +162,7 @@ fn i__items_follow_changes_in_folder() {
     folder.copy(IMAGE, "wd/y.png");
     folder.copy(IMAGE, "wd/az.png");
     app.expect_names(&["az.png", "z.png"]);
-    app.keys("escape x");
+    app.keys("escape lctrl+f");
     app.expect_names(&["a", "az.png", "c.mp4", "y.png", "z.png"]);
 
     // Another folder, and back.
@@ -202,7 +202,9 @@ fn i__neighbours_are_files_that_player_can_open() {
         app.key(key);
         app.wait_until(|app| app.file() == to && app.has_file());
     };
-    for (filters, keys) in [(&[OnlyCapable][..], ""), (&[OnlyVisible], ""), (&[All], ""), (&[All, OnlyVisible], "s")] {
+    for (filters, keys) in
+        [(&[OnlyCapable][..], ""), (&[OnlyVisible], ""), (&[All], ""), (&[All, OnlyVisible], "lshift+f")]
+    {
         let start = |path: &str| Setup::new(launch_in(&folder.path(""), path)).config(showing(filters)).start();
         let mut app = start(files[0]);
         app.key("tab");

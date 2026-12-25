@@ -7,6 +7,7 @@ use pdplay_engine::{
     ffmpeg::{Card, GiveCard},
     file::{Held, Stop},
     playback::{Player, Settings},
+    subtitles::Subtitles,
 };
 use std::{
     sync::{
@@ -23,6 +24,8 @@ pub type Open = Arc<dyn Fn(&Arc<Held>, Settings, GiveCard, &Stop) -> Result<Play
 pub struct Playing {
     pub player: Player,
     pub held: Arc<Held>,
+    /// Those that were given for it.
+    pub subtitles: Vec<Arc<Subtitles>>,
 }
 
 /// A file on its way to be open. It may start before there is a window.
@@ -36,12 +39,15 @@ impl Opening {
     /// `None` when no file is given.
     pub fn start(launch: &Launch, settings: Settings, open: &Open) -> Option<Result<Self, Error>> {
         let path = launch.wd.join(launch.path.as_ref()?);
+        let subtitles: Vec<_> = launch.subtitles.iter().map(|path| launch.wd.join(path)).collect();
         let (stop, (card, given), (sender, opened)) = (Stop::default(), mpsc::channel(), oneshot::channel());
         let (open, stopped) = (open.clone(), stop.clone());
         let run = move || {
             let playing = Held::new(&path).map(Arc::new).and_then(|held| {
+                let subtitles = subtitles.iter().map(|path| Subtitles::read(path).map(Arc::new));
+                let subtitles = subtitles.collect::<Result<_, _>>()?;
                 let player = open(&held, settings, &|| given.recv().ok().flatten(), &stopped)?;
-                Ok(Playing { player, held })
+                Ok(Playing { player, held, subtitles })
             });
             // When the window has gone on to another file, nobody takes this one and it is closed.
             let _ = sender.send(playing);

@@ -4,7 +4,7 @@ What is it: the commands the player is launched with, and what it writes to the 
 What isn't it: controlling a player that is already open.
 
 ```
-pdplay [-c PATH] [play PATH]
+pdplay [-c PATH] [play PATH [subtitle PATH {PATH}]]
 pdplay config write PATH
 pdplay config print
 ```
@@ -15,10 +15,11 @@ A message has the form `REALM: WHO: MSG`: the stage of the work, the object, a c
 |----------|------|--------|
 | `pdplay play PATH` launches the player with the file | tests/base__terminal.rs i__play_launches_with_file - an open player gets what the real program was launched with | OK |
 | `pdplay` without a command launches the player without a file | tests/base__terminal.rs i__play_launches_with_file - the program goes on to its own window | OK |
+| `subtitle` and any number of paths after `play PATH` launch it with these files as subtitles | tests/base__terminal.rs i__play_launches_with_file - an open player gets them<br>tests/base__terminal.rs i__wrong_subtitles_stop_start - and wrong ones | OK |
 | `-c PATH` gives the config to launch with | tests/base__terminal.rs i__play_launches_with_file - launches with two configs | OK |
 | `pdplay config write PATH` writes the default config to the path, replacing the file that is there | tests/base__terminal.rs i__config_write_replaces_file - writes twice | OK |
 | `pdplay config print` prints the default config to stdout and nothing else | tests/base__terminal.rs i__config_print_prints_only_default_config - in a terminal and not | OK |
-| With arguments that do not fit these commands, such as two files after `play`, the player does not start and writes to the terminal what is wrong | tests/base__terminal.rs i__wrong_arguments_stop_start - 14 wrong launches | OK |
+| With arguments that do not fit these commands, such as two files after `play`, the player does not start and writes to the terminal what is wrong | tests/base__terminal.rs i__wrong_arguments_stop_start - 17 wrong launches | OK |
 | Without a display the player does not start and writes that to the terminal | tests/base__terminal.rs i__without_display_player_does_not_start - without one and with one that is not there | OK |
 | Every message has the form `REALM: WHO: MSG`, on one line and without control characters, whatever is in the names it tells | tests/base__terminal.rs i__messages_have_realm_who_and_msg - every kind, also with control characters in names | OK |
 | In a terminal `REALM: WHO:` is bold bright white, and `MSG` is green for success and red for an error | tests/base__terminal.rs i__messages_have_realm_who_and_msg - runs the program in a terminal | OK |

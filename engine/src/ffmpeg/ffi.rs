@@ -18,6 +18,7 @@ pub const END: c_int = -1;
 
 pub const PICTURES: c_int = 0;
 pub const SOUND: c_int = 1;
+pub const OTHER: c_int = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -171,6 +172,10 @@ unsafe extern "C" {
     pub fn pd_input_seek(input: *mut Input, seconds: f64) -> c_int;
     pub fn pd_input_keyframe(input: *const Input, seconds: f64) -> c_int;
     pub fn pd_packet_free(packet: *mut Packet);
+    pub fn pd_text_stream(input: *const Input) -> c_int;
+    pub fn pd_text_is_of_mp4(input: *const Input, stream: c_int) -> c_int;
+    pub fn pd_text_only(input: *mut Input, stream: c_int);
+    pub fn pd_packet_data(packet: *const Packet, size: *mut c_int) -> *const u8;
 
     pub fn pd_format_name(input: *const Input, is_long: c_int) -> *const c_char;
     pub fn pd_stream_describe(input: *const Input, index: c_int, out: *mut Stream) -> c_int;

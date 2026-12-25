@@ -9,6 +9,7 @@ The window holds one file, or none. From the bottom to the top there lie in it:
 |------|------|
 | the picture (interface__picture.md) | a file is open that has pictures or a cover |
 | the bitrate (interface__bitrate.md) | it is switched on and the file has a timeline |
+| the subtitles (interface__subtitles.md) | the file has any, and they are switched on |
 | the inspector (interface__inspector.md) | it is switched on |
 | the panel (interface__panel.md) | a file is open |
 | the no-file or the error screen (interface__screen.md) | no file is given, or it has failed |

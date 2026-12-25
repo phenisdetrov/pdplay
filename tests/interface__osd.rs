@@ -53,7 +53,7 @@ fn i__osd_says_what_key_has_done() {
                 ("k", "Volume 102 +2"),
                 ("j", "Volume 100 -2"),
                 ("j", "Volume 98 -2"),
-                ("v", "Volume 100"),
+                ("lctrl+m", "Volume 100"),
                 ("lshift+k", "x1.25 +0.25"),
                 ("lshift+j", "x1.00 -0.25"),
                 ("r", "Repeat is ON"),
@@ -64,9 +64,9 @@ fn i__osd_says_what_key_has_done() {
                 ("b", "Background: 000000"),
                 ("b", "Background: FFFFFF"),
                 ("b", "Background: chessDark"),
-                ("p", "Panel: always"),
-                ("p", "Panel: hover"),
-                ("p", "Panel: toggle"),
+                ("lshift+p", "Panel: always"),
+                ("lshift+p", "Panel: hover"),
+                ("lshift+p", "Panel: toggle"),
                 ("t", "Theme: light"),
                 ("t", "Theme: dark"),
             ][..],
@@ -79,7 +79,7 @@ fn i__osd_says_what_key_has_done() {
                 ("lshift+l", "0:02.501 +0.001s"),
                 ("lshift+k", "x2.00 +1.00"),
                 ("k", "Volume 113 +33"),
-                ("v", "Volume 80"),
+                ("lctrl+m", "Volume 80"),
             ],
         ),
     ] {
@@ -88,10 +88,27 @@ fn i__osd_says_what_key_has_done() {
             assert_eq!(told(&mut app, keys).as_deref(), Some(*expected), "{keys}");
         }
         app.wait(1.1);
-        for keys in ["tab", "tab", "i", "i", "g", "g", "o", "o"] {
+        for keys in ["tab", "tab", "i", "i", "g", "g", "p", "p"] {
             assert_eq!(told(&mut app, keys), None, "{keys}");
         }
     }
+
+    let mut app = App::open_with("subtitles/default_is_second.mkv", usual());
+    for (keys, expected) in [
+        ("s", "Subtitles are OFF"),
+        ("s", "Subtitles are ON"),
+        ("lshift+s", "Subtitle scale: 150"),
+        ("lshift+s", "Subtitle scale: 200"),
+        ("lshift+s", "Subtitle scale: 75"),
+        ("lshift+s", "Subtitle scale: 100"),
+        ("lctrl+s", "Subtitle background: 000000FF"),
+        ("lctrl+s", "Subtitle background: 00000000"),
+        ("lctrl+s", "Subtitle background: 080808BF"),
+    ] {
+        assert_eq!(told(&mut app, keys).as_deref(), Some(expected), "{keys}");
+    }
+    app.wait(1.1);
+    assert_eq!(told(&mut app, "lalt+s"), None);
 
     let mut app = App::open_with(VIDEO, usual());
     app.key("space");
@@ -116,21 +133,21 @@ fn i__osd_says_what_changes_everywhere() {
     let mut app = Setup::new(launch_in(&media(""), VIDEO)).config(usual()).start();
     app.key("tab");
     for (key, expected) in [
-        ("s", "Filter: onlyVisible"),
-        ("s", "Filter: onlyCapable"),
-        ("s", "Filter: all"),
+        ("lshift+f", "Filter: onlyVisible"),
+        ("lshift+f", "Filter: onlyCapable"),
+        ("lshift+f", "Filter: all"),
         ("m", "Muted"),
-        ("p", "Panel: always"),
+        ("lshift+p", "Panel: always"),
         ("t", "Theme: light"),
     ] {
         assert_eq!(told(&mut app, key).as_deref(), Some(expected), "{key}");
     }
     app.wait(1.1);
-    for keys in ["down", "up", "f", "a", "backspace", "left", "escape", "x", "d", "n"] {
+    for keys in ["down", "up", "f", "a", "backspace", "left", "escape", "lctrl+f", "d", "n"] {
         assert_eq!(told(&mut app, keys), None, "{keys}");
     }
     let mut app = App::open_with(MISSING, usual());
-    for (key, expected) in [("m", "Muted"), ("p", "Panel: always"), ("t", "Theme: light")] {
+    for (key, expected) in [("m", "Muted"), ("lshift+p", "Panel: always"), ("t", "Theme: light")] {
         assert_eq!(told(&mut app, key).as_deref(), Some(expected), "{key}");
     }
     app.wait(1.1);
@@ -181,13 +198,13 @@ fn i__mouse_shows_no_osd() {
 // Expected: there is no OSD, only seeking in a file of unknown duration says that it cannot.
 #[test]
 fn i__action_without_use_shows_no_osd() {
-    let everything = "space . , l h lshift+l lshift+h k j v lshift+k lshift+j r";
+    let everything = "space . , l h lshift+l lshift+h k j lctrl+m lshift+k lshift+j r s lshift+s lctrl+s lalt+s";
     for (name, useless) in [
         (IMAGE, everything),
-        (SILENT, "k j v"),
+        (SILENT, "k j lctrl+m s lshift+s lctrl+s lalt+s"),
         (ENDLESS, ","),
         ("audio.flac", ". ,"),
-        (LONG_AUDIO, "lshift+. lshift+, o"),
+        (LONG_AUDIO, "lshift+. lshift+, p"),
     ] {
         let folder = Folder::new();
         folder.copy(name, name);
@@ -211,10 +228,13 @@ fn i__action_without_use_shows_no_osd() {
     let config = format!(r#"{{ "behaviour": [{single}], "theme": [{{ "mine": {theme} }}] }}"#);
     for name in [VIDEO, ENDLESS] {
         let mut app = App::open_with(name, parse(&config).unwrap());
-        for keys in ["l", "h", "lshift+l", "lshift+h", "p", "b", "t", "tab", "s"] {
+        for keys in ["l", "h", "lshift+l", "lshift+h", "lshift+p", "b", "t", "tab", "lshift+f"] {
             assert_eq!(told(&mut app, keys), None, "{keys}");
         }
     }
+    let single = r#"{ "subtitleScale": [100] }, { "subtitleBackgroundColor": ["00000000"] }"#;
+    let mut app = App::open_with("subtitles/default_is_second.mkv", behaviour(single));
+    ["lshift+s", "lctrl+s"].iter().for_each(|keys| assert_eq!(told(&mut app, keys), None, "{keys}"));
 }
 
 // Given: the keys pressed at the ends of what there is: the beginning and the end of the file, the highest and the
@@ -363,7 +383,7 @@ fn i__osd_flashes_with_every_press() {
         }
         assert_eq!(seen, [RAISED, RAISED, RAISED, SURFACE]);
     };
-    app.key("v");
+    app.key("lctrl+m");
     let lit = app.shot();
     flashes(&mut app);
     let shot = app.shot();
@@ -371,7 +391,7 @@ fn i__osd_flashes_with_every_press() {
     assert_eq!(lit.extent(inside(), RAISED), shot.extent(inside(), SURFACE));
     let bright = |shot: &Shot| shot.count(inside(), |shown| shown == TEXT);
     assert!(bright(&shot) > 50 && bright(&shot) == bright(&lit));
-    app.key("v");
+    app.key("lctrl+m");
     flashes(&mut app);
 
     app.hold_long("k");
@@ -390,7 +410,7 @@ fn i__osd_flashes_with_every_press() {
 fn i__osd_stands_in_upper_left_corner() {
     for (name, before, size, down) in [
         (VIDEO, "", (WIDTH, HEIGHT), 0.0),
-        (VIDEO, "o", (WIDTH, HEIGHT), 0.0),
+        (VIDEO, "p", (WIDTH, HEIGHT), 0.0),
         (VIDEO, "g", (WIDTH, HEIGHT), 140.0),
         (IMAGE, "g", (WIDTH, HEIGHT), 0.0),
         (VIDEO, "tab", (400.0, 260.0), 0.0),

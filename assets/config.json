@@ -65,7 +65,7 @@
         "description": "Lowers the volume by volumeStep."
       },
       {
-        "player.volumeReset": "v",
+        "player.volumeReset": "ctrl+m",
         "description": "Sets the volume to defaultVolume."
       },
       {
@@ -85,8 +85,24 @@
         "description": "Shows or hides the bitrate of the last 60 seconds."
       },
       {
-        "player.panelToggle": "o",
+        "player.panelToggle": "p",
         "description": "Shows or hides the panel in its \"toggle\" mode."
+      },
+      {
+        "player.subtitleToggle": "s",
+        "description": "Shows or hides the subtitles."
+      },
+      {
+        "player.subtitleScaleCycle": "shift+s",
+        "description": "Switches to the next scale of subtitleScale, after the last one to the first."
+      },
+      {
+        "player.subtitleBackgroundColorCycle": "ctrl+s",
+        "description": "Switches to the next color of subtitleBackgroundColor, after the last one to the first."
+      },
+      {
+        "player.subtitlePlaceReset": "alt+s",
+        "description": "Brings the subtitles back to their usual places."
       },
       {
         "player.quit": "q",
@@ -153,11 +169,11 @@
         "description": "Starts typing into the filter."
       },
       {
-        "tree.filterReset": "x",
+        "tree.filterReset": "ctrl+f",
         "description": "Resets the filter."
       },
       {
-        "tree.contentFilterCycle": "s",
+        "tree.contentFilterCycle": "shift+f",
         "description": "Switches to the next content filter of treeContentFilter, after the last one to the first."
       },
       {
@@ -309,7 +325,7 @@
         "description": "Mutes the sound or brings it back."
       },
       {
-        "all.panelModeCycle": "p",
+        "all.panelModeCycle": "shift+p",
         "description": "Switches to the next panel mode of panelModeCycle, after the last one to the first."
       },
       {
@@ -386,6 +402,18 @@
     {
       "osdTimeout": 1000,
       "description": "How long the box over the picture tells what a key has done, in milliseconds. At 0 there is no box. Values: whole numbers from 0 to 3600000."
+    },
+    {
+      "defaultSubtitle": true,
+      "description": "Whether subtitles are visible at start. Values: true, false."
+    },
+    {
+      "subtitleScale": [100, 150, 200, 75],
+      "description": "The sizes of the subtitles, in percent. The first one is used at start, player.subtitleScaleCycle switches to the next one. Values: a list of whole numbers from 10 to 1000."
+    },
+    {
+      "subtitleBackgroundColor": ["080808BF", "000000FF", "00000000"],
+      "description": "The color under the lines of the subtitles, the last two digits tell how opaque it is. The first one is used at start, player.subtitleBackgroundColorCycle switches to the next one. Values: a list of colors like \"RRGGBBAA\"."
     },
     {
       "gotoPath": ["$HOME"],

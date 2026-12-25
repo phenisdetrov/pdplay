@@ -245,7 +245,7 @@ fn i__middle_stays_when_place_changes() {
             let way = [now.0 - before.0, now.1 - before.1];
             assert_eq!(edges(&mut app), [0, 1, 2, 3].map(|edge| first[edge] + way[edge % 2]), "{name} {width}");
         }
-        app.key("p");
+        app.key("lshift+p");
         assert_ne!(app.panel_mode(), Mode::Always);
         app.wait(0.05);
         let way = middle(&mut app).1 - before.1;

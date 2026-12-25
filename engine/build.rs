@@ -6,7 +6,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src/ffmpeg");
     assert!(ffmpeg.join("lib/libavcodec.a").exists(), "ffmpeg is not built yet, run third_party/ffmpeg/build.sh");
     cc::Build::new()
-        .files(["input", "describe", "decoder", "heif", "frame", "card"].map(|name| format!("src/ffmpeg/{name}.c")))
+        .files(
+            ["input", "describe", "decoder", "heif", "frame", "card", "text"]
+                .map(|name| format!("src/ffmpeg/{name}.c")),
+        )
         .include(ffmpeg.join("include"))
         .warnings(true)
         .extra_warnings(true)

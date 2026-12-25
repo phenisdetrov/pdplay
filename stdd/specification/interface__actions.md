@@ -35,12 +35,16 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `player.speedDecrease` | lowers the speed by `speedStep` | `shift+j` `shift+down` |
 | `player.volumeIncrease` | raises the volume by `volumeStep` | `k` `up` |
 | `player.volumeDecrease` | lowers the volume by `volumeStep` | `j` `down` |
-| `player.volumeReset` | sets the volume to `defaultVolume` | `v` |
+| `player.volumeReset` | sets the volume to `defaultVolume` | `ctrl+m` |
 | `player.backgroundCycle` | switches to the next background, after the last one to the first | `b` |
 | `player.pipetteShow` | shows the pipette | `c` |
 | `player.inspectorShow` | shows the inspector | `i` |
 | `player.bitrateGraphToggle` | shows or hides the bitrate | `g` |
-| `player.panelToggle` | shows or hides the panel in its `toggle` mode | `o` |
+| `player.panelToggle` | shows or hides the panel in its `toggle` mode | `p` |
+| `player.subtitleToggle` | shows or hides the subtitles | `s` |
+| `player.subtitleScaleCycle` | switches to the next scale of `subtitleScale`, after the last one to the first | `shift+s` |
+| `player.subtitleBackgroundColorCycle` | switches to the next color of `subtitleBackgroundColor`, after the last one to the first | `ctrl+s` |
+| `player.subtitlePlaceReset` | brings the subtitles back to their usual places | `alt+s` |
 | `player.quit` | quits the player | `q` |
 | `pipette.left` | moves the pipette one pixel to the left | `h` `left` |
 | `pipette.down` | moves the pipette one pixel down | `j` `down` |
@@ -57,8 +61,8 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `tree.out` | goes to the folder above | `h` `left` |
 | `tree.open` | opens the selected file | `space` `enter` |
 | `tree.filterShow` | starts typing into the filter | `f` |
-| `tree.filterReset` | resets the filter | `x` |
-| `tree.contentFilterCycle` | switches to the next content filter of `treeContentFilter`, after the last one to the first | `s` |
+| `tree.filterReset` | resets the filter | `ctrl+f` |
+| `tree.contentFilterCycle` | switches to the next content filter of `treeContentFilter`, after the last one to the first | `shift+f` |
 | `tree.goTo` | opens the next folder of `gotoPath`, after the last one the first | `g` |
 | `tree.trash` | moves the selected item to the trash, after a question | `d` |
 | `tree.rename` | starts typing into the name of the selected item | `r` |
@@ -96,7 +100,7 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `error.treeShow` | shows the file tree | `tab` |
 | `error.copyReport` | copies the log | `ctrl+c` |
 | `all.volumeMute` | mutes the sound or brings it back | `m` |
-| `all.panelModeCycle` | switches to the next panel mode of `panelModeCycle`, after the last one to the first | `p` |
+| `all.panelModeCycle` | switches to the next panel mode of `panelModeCycle`, after the last one to the first | `shift+p` |
 | `all.themeCycle` | switches to the next theme of `theme`, after the last one to the first | `t` |
 | `all.quit` | quits the player | `null` |
 

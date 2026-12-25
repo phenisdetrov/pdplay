@@ -7,6 +7,7 @@ use crate::{
     launch::SecondLaunch,
     panel::Mode,
     picture::Background,
+    subtitles::parse_ground,
     terminal::Message,
     theme::{Colors, Theme, parse_color},
     units::BitrateUnit,
@@ -54,6 +55,11 @@ pub struct Config {
     pub repeat_rate: u32,
     pub message_timeout: Duration,
     pub osd_timeout: Duration,
+    pub has_subtitles: bool,
+    /// 1 is the usual size.
+    pub subtitle_scale: Vec<f32>,
+    /// `RRGGBBAA`.
+    pub subtitle_ground: Vec<u32>,
     pub goto_path: Vec<PathBuf>,
     pub theme: Vec<Theme>,
     pub resolve_by: ResolveBy,
@@ -134,6 +140,17 @@ impl Config {
             })?,
             message_timeout: read_time("messageTimeout")?,
             osd_timeout: read_time("osdTimeout")?,
+            has_subtitles: settings.read("defaultSubtitle", "true or false", Value::as_bool)?,
+            subtitle_scale: settings.read("subtitleScale", "a list of whole numbers from 10 to 1000", |value| {
+                read_list(value, |scale| {
+                    scale.as_u64().filter(|scale| (10..=1000).contains(scale)).map(|scale| scale as f32 / 100.0)
+                })
+            })?,
+            subtitle_ground: settings.read(
+                "subtitleBackgroundColor",
+                "a list of colors like \"FF8000FF\"",
+                |value| read_list(value, |value| parse_ground(value.as_str()?)),
+            )?,
             goto_path: read_folders("gotoPath", settings.value("gotoPath"), variable)?,
             theme: read_themes(given.theme.or(default.theme).unwrap_or_default())?,
             resolve_by: choose(
