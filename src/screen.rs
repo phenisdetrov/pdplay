@@ -53,7 +53,7 @@ pub struct Screen {
 impl Screen {
     /// `error` is why the file of this launch has failed, if one was given.
     pub fn new(launch: &Launch, error: Option<&Error>, window: &Window, cx: &App) -> Self {
-        let error = error.map_or("no file given\nusage: pdplay play PATH".to_owned(), Error::to_string);
+        let error = error.map_or("no file given\nusage: pdplay -p path".to_owned(), Error::to_string);
         let path = launch.path.as_ref().map(|path| path.to_string_lossy().into_owned());
         let wd = launch.wd.to_string_lossy().into_owned();
         let mut screen = Self { wd, path, error, lines: Vec::new(), scrolled: 0.0, is_pressed: false, copied: None };

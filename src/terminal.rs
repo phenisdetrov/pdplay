@@ -19,10 +19,24 @@ pub enum Command {
     },
     WriteConfig(PathBuf),
     PrintConfig,
+    Help,
 }
+
+const SYNTAX: [&str; 6] = [
+    r#"pdplay = [ config ] , [ play ] | config-write | config-print | help ;"#,
+    r#"config = "-c" , path ;"#,
+    r#"play = ( "-p" | "--play" ) , path , { ( "-s" | "--subtitle" ) , path } ;"#,
+    r#"config-write = ( "-cw" | "--config-write" ) , path ;"#,
+    r#"config-print = "-cp" | "--config-print" ;"#,
+    r#"help = "-h" | "--help" ;"#,
+];
 
 impl Command {
     pub fn read(arguments: impl IntoIterator<Item = OsString>) -> Result<Self, Message> {
+        let arguments = Vec::from_iter(arguments);
+        if arguments.iter().any(|word| word == "-h" || word == "--help") {
+            return Ok(Self::Help);
+        }
         let mut arguments = arguments.into_iter();
         let mut next = || arguments.next();
         let wrong = |who: &OsString, text: &str| Err(Message::error("ARGUMENTS", who.to_string_lossy(), text));
@@ -34,43 +48,47 @@ impl Command {
         }
         let Some(word) = word else { return Ok(Self::Play { config, path: None, subtitles: Vec::new() }) };
         let command = match word.to_str() {
-            Some("play") => {
+            Some("-p" | "--play") => {
                 let Some(path) = next() else { return wrong(&word, "A path to a file must follow") };
                 let mut subtitles = Vec::new();
-                if let Some(word) = next() {
-                    if word != "subtitle" {
-                        return wrong(&word, "This argument is one too many, only \"subtitle PATH\" may follow");
+                while let Some(word) = next() {
+                    if word != "-s" && word != "--subtitle" {
+                        return wrong(&word, "This argument is one too many, only \"-s path\" may follow");
                     }
-                    subtitles.extend(std::iter::from_fn(&mut next).map(PathBuf::from));
-                    if subtitles.is_empty() {
+                    let Some(path) = next() else {
                         return wrong(&word, "A path to a file with subtitles must follow");
-                    }
+                    };
+                    subtitles.push(path.into());
                 }
                 Self::Play { config, path: Some(path.into()), subtitles }
             }
-            Some("config") if config.is_some() => return wrong(&word, "This command does not take -c"),
-            Some("config") => {
-                let Some(action) = next() else { return wrong(&word, "\"write PATH\" or \"print\" must follow") };
-                match action.to_str() {
-                    Some("write") => {
-                        let Some(path) = next() else { return wrong(&action, "A path to write to must follow") };
-                        Self::WriteConfig(path.into())
-                    }
-                    Some("print") => Self::PrintConfig,
-                    _ => return wrong(&action, "\"config\" has only \"write PATH\" and \"print\""),
-                }
+            Some("-cw" | "--config-write" | "-cp" | "--config-print") if config.is_some() => {
+                return wrong(&word, "This option does not go with -c");
             }
+            Some("-cw" | "--config-write") => {
+                let Some(path) = next() else { return wrong(&word, "A path to write to must follow") };
+                Self::WriteConfig(path.into())
+            }
+            Some("-cp" | "--config-print") => Self::PrintConfig,
+            Some("-s" | "--subtitle") => return wrong(&word, "This option must follow \"-p path\""),
             Some("-c") => return wrong(&word, "This option is repeated"),
-            _ => return wrong(&word, "There is no such command, only \"play PATH\" and \"config\""),
+            _ => return wrong(&word, "There is no such option, \"pdplay --help\" prints all of them"),
         };
         next().map_or(Ok(command), |extra| wrong(&extra, "This argument is one too many"))
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Info,
+    Success,
+    Error,
+}
+
 /// `REALM: WHO: MSG`: the stage of the work, the object, a complete statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
-    is_error: bool,
+    state: State,
     realm: &'static str,
     who: String,
     text: String,
@@ -78,25 +96,38 @@ pub struct Message {
 
 impl Message {
     pub fn error(realm: &'static str, who: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { is_error: true, realm, who: who.into(), text: text.into() }
+        Self { state: State::Error, realm, who: who.into(), text: text.into() }
     }
 
     pub fn success(realm: &'static str, who: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { is_error: false, ..Self::error(realm, who, text) }
+        Self { state: State::Success, ..Self::error(realm, who, text) }
     }
 
     /// The result only tells whether stdout still leads anywhere.
     pub fn write(&self) -> io::Result<()> {
         let mut out = io::stdout();
-        let Self { is_error, realm, who, text } = self;
+        let Self { state, realm, who, text } = self;
         // A line feed in a name would end the line, and an escape sequence would do what it says.
         let [who, text] = [who, text].map(|part| part.replace(char::is_control, " "));
         if !out.is_terminal() {
             return writeln!(out, "{realm}: {who}: {text}");
         }
-        let color = if *is_error { "1;91" } else { "1;92" };
+        let color = match state {
+            State::Info => "1;97",
+            State::Success => "1;92",
+            State::Error => "1;91",
+        };
         writeln!(out, "\x1b[1;97m{realm}: {who}:\x1b[0m \x1b[{color}m{text}\x1b[0m")
     }
+}
+
+/// The syntax of the arguments in EBNF.
+pub fn write_help() -> io::Result<()> {
+    Message { state: State::Info, ..Message::error("HELP", "pdplay", "The syntax of the arguments follows") }
+        .write()?;
+    let mut out = io::stdout();
+    let [start, end] = if out.is_terminal() { ["\x1b[1;97m", "\x1b[0m"] } else { [""; 2] };
+    SYNTAX.iter().try_for_each(|line| writeln!(out, "{start}{line}{end}"))
 }
 
 /// A crash is an error like any other: one message, and the exit code 1 if it ends the player. One that only fails a

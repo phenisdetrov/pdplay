@@ -5,7 +5,7 @@ What isn't it: how they look and where they stand (interface__subtitles.md). Sub
 
 They come from one of two places:
 
-- files with subtitles that are given at launch: `pdplay play PATH subtitle PATH PATH`. They are SRT, whatever their name;
+- files with subtitles that are given at launch: `pdplay -p path -s path -s path`. They are SRT, whatever their name;
 - a track of the open file itself: SRT in Matroska, text in MP4.
 
 | Criteria | Test | Status |

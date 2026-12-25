@@ -1,7 +1,7 @@
 # About
 
 - What it is: a viewer for video, audio and images that replaces a separate program for each. Its purpose is to take the mental load off: nothing to switch, nothing to relearn when the file type changes
-- How to run it: once, build ffmpeg with `third_party/ffmpeg/build.sh` (a few minutes; needs gcc, make, python3 and ninja, downloads the pinned sources). Then `cargo build --release` and `target/release/pdplay play path/to/file`; without `play` it opens a window without a file. `subtitle` and any number of paths after the file show these SRT files over it. All commands are in stdd/specification/base__terminal.md
+- How to run it: once, build ffmpeg with `third_party/ffmpeg/build.sh` (a few minutes; needs gcc, make, python3 and ninja, downloads the pinned sources). Then `cargo build --release` and `target/release/pdplay -p path/to/file`; without `-p` it opens a window without a file. Each `-s path` after the file shows this SRT file over it. All commands are in stdd/specification/base__terminal.md
 - To quit: `q` while a file is open. `all.quit` works everywhere except while typing into the filter or a name, but has no key until one is given in the settings
 - Zoom: a video or image fills its place in the window. The wheel zooms around the cursor, the held middle button moves the picture, a click of the middle button fits it into its place again
 - The panel: `p` shows and hides it, `shift+p` switches to the next one of its modes. `panelModeCycle` in the settings lists the modes, the first one is used at start: in `toggle` only `p` shows and hides the panel, in `always` it stays, in `hover` it appears under the cursor. `panelActiveOnStartup` tells whether it is there at start in `toggle`

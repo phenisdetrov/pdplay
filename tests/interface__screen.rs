@@ -64,7 +64,7 @@ fn i__error_names_function_and_what_it_returned() {
     assert!(image.split_once(":\n").is_some_and(|(function, returned)| !function.is_empty() && !returned.is_empty()));
     assert_eq!(
         log(&mut App::without_file()),
-        "wd: /home/user\npath: none\nerror: no file given\nusage: pdplay play PATH"
+        "wd: /home/user\npath: none\nerror: no file given\nusage: pdplay -p path"
     );
 }
 

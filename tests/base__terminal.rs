@@ -72,21 +72,21 @@ fn i__play_launches_with_file() {
     let (sender, launches) = mpsc::channel();
     let _listener = Listener::start(&folder.path("pdplay"), move |launch| sender.send(launch).unwrap()).unwrap();
     for (arguments, given) in [
-        (&["play", "a.mp4"][..], Some("a.mp4")),
-        (&["play", "/no/a b\n.mp4"], Some("/no/a b\n.mp4")),
-        (&["play", "-c"], Some("-c")),
-        (&["play", "a.mp4", "subtitle", "a.srt"], Some("a.mp4")),
-        (&["play", "subtitle", "subtitle", "b/ё.srt", "a.srt", "a.srt"], Some("subtitle")),
-        (&["-c", "instance.json", "play", "a.mp4", "subtitle", "a.srt"], None),
-        (&["-c", "replace.json", "play", "../ё.mp4"], Some("../ё.mp4")),
-        (&["-c", "instance.json", "play", "a.mp4"], None),
+        (&["-p", "a.mp4"][..], Some("a.mp4")),
+        (&["-p", "/no/a b\n.mp4"], Some("/no/a b\n.mp4")),
+        (&["-p", "-c"], Some("-c")),
+        (&["-p", "a.mp4", "-s", "a.srt"], Some("a.mp4")),
+        (&["--play", "-s", "--subtitle", "b/ё.srt", "-s", "a.srt", "-s", "a.srt"], Some("-s")),
+        (&["-c", "instance.json", "-p", "a.mp4", "-s", "a.srt"], None),
+        (&["-c", "replace.json", "-p", "../ё.mp4"], Some("../ё.mp4")),
+        (&["-c", "instance.json", "-p", "a.mp4"], None),
         (&["-c", "replace.json"], None),
         (&[], None),
     ] {
         let expected = if given.is_some() { ("".to_owned(), true) } else { (NO_DISPLAY.to_owned(), false) };
         assert_eq!(run(&folder, arguments), expected, "{arguments:?}");
         let wd = folder.path("").components().collect();
-        let subtitles = arguments.iter().skip_while(|word| **word != "play").skip(3).map(|path| path.into()).collect();
+        let subtitles = arguments.iter().filter(|word| word.ends_with(".srt")).map(|path| path.into()).collect();
         let launch = given.map(|path| Launch { wd, path: Some(path.into()), subtitles });
         assert_eq!(launches.recv_timeout(Duration::from_millis(if given.is_some() { 5000 } else { 0 })).ok(), launch);
     }
@@ -117,7 +117,7 @@ fn i__player_is_ended_first_without_memory() {
 fn i__without_display_player_does_not_start() {
     let folder = Folder::with(&["broken.mp4"]);
     folder.copy("image.png", "a.png");
-    for arguments in [&["play", "a.png"][..], &["play", "broken.mp4"], &[]] {
+    for arguments in [&["-p", "a.png"][..], &["-p", "broken.mp4"], &[]] {
         assert_eq!(run(&folder, arguments), (NO_DISPLAY.to_owned(), false));
         for display in [("WAYLAND_DISPLAY", "wayland-77"), ("DISPLAY", ":7777")] {
             let output = pdplay(&folder).args(arguments).env(display.0, display.1).output().unwrap();
@@ -139,8 +139,8 @@ fn i__wrong_subtitles_stop_start() {
     for (name, reason) in
         [("none.srt", "No such file"), ("folder", "It is not a regular file"), ("text.srt", "It is not an SRT")]
     {
-        for paths in [&[name][..], &["a.srt", name, "a.srt"]] {
-            let (written, succeeds) = run(&folder, &[&["play", "a.mp4", "subtitle"], paths].concat());
+        for paths in [&["-s", name][..], &["-s", "a.srt", "-s", name, "-s", "a.srt"]] {
+            let (written, succeeds) = run(&folder, &[&["-p", "a.mp4"], paths].concat());
             assert!(written.starts_with(&format!("SUBTITLES: {name}: They cannot be read: {reason}")), "{written}");
             assert!(!succeeds && written.lines().count() == 1);
         }
@@ -148,7 +148,7 @@ fn i__wrong_subtitles_stop_start() {
     assert!(launches.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
-// Given: `config write PATH` where there is no file, and where there is a longer one; then a folder that does not
+// Given: `-cw path` where there is no file, and where there is a longer one; then a folder that does not
 // exist.
 // Expected: both times the file is the default config, exactly. The other one is told as an error.
 #[test]
@@ -156,22 +156,56 @@ fn i__config_write_replaces_file() {
     let folder = Folder::new();
     for old in [None, Some("x".repeat(100_000))] {
         old.map(|old| folder.write("written.json", old));
-        let (written, succeeds) = run(&folder, &["config", "write", "written.json"]);
+        let (written, succeeds) = run(&folder, &["-cw", "written.json"]);
         assert_eq!((written.as_str(), succeeds), ("CONFIG: written.json: The default config is written\n", true));
         assert_eq!(fs::read_to_string(folder.path("written.json")).unwrap(), DEFAULT);
     }
-    let (written, succeeds) = run(&folder, &["config", "write", "none/a.json"]);
+    let (written, succeeds) = run(&folder, &["--config-write", "none/a.json"]);
     assert!(written.starts_with("CONFIG: none/a.json: The file cannot be written: ") && !succeeds, "{written}");
 }
 
-// Given: `config print` in a terminal and not, with a config that is wrong.
+// Given: `-cp` in a terminal and not, with a config that is wrong.
 // Expected: the default config and nothing else, no colors either.
 #[test]
 fn i__config_print_prints_only_default_config() {
     let folder = Folder::new();
     folder.write("config.json", "wrong");
-    assert_eq!(run(&folder, &["config", "print"]), (DEFAULT.to_owned(), true));
-    assert_eq!(run_in_terminal(&folder, &["config", "print"]), DEFAULT);
+    assert_eq!(run(&folder, &["-cp"]), (DEFAULT.to_owned(), true));
+    assert_eq!(run_in_terminal(&folder, &["--config-print"]), DEFAULT);
+}
+
+// Given: `-h` and `--help` alone, among arguments that are right and that are wrong, and in the place of a path; a config
+// that is wrong.
+// Expected: the message and the whole syntax, bold bright white in a terminal; nothing is written, and it succeeds.
+#[test]
+fn i__help_prints_syntax() {
+    const SYNTAX: &str = r#"HELP: pdplay: The syntax of the arguments follows
+pdplay = [ config ] , [ play ] | config-write | config-print | help ;
+config = "-c" , path ;
+play = ( "-p" | "--play" ) , path , { ( "-s" | "--subtitle" ) , path } ;
+config-write = ( "-cw" | "--config-write" ) , path ;
+config-print = "-cp" | "--config-print" ;
+help = "-h" | "--help" ;
+"#;
+    let folder = Folder::new();
+    folder.write("config.json", "wrong");
+    for arguments in [
+        &["-h"][..],
+        &["--help"],
+        &["-p", "a.mp4", "-h"],
+        &["-p", "--help"],
+        &["-cw", "a", "--help"],
+        &["wrong", "-h", "-c"],
+    ] {
+        assert_eq!(run(&folder, arguments), (SYNTAX.to_owned(), true), "{arguments:?}");
+    }
+    assert!(!folder.path("a").exists());
+    let written = run_in_terminal(&folder, &["-h"]);
+    assert!(written.starts_with("\x1b[1;97mHELP: pdplay:\x1b[0m \x1b[1;97mThe syntax"), "{written:?}");
+    let mut plain = written.replace("\x1b[1;97m", "");
+    plain = plain.replace("\x1b[0m", "");
+    assert_eq!(plain, SYNTAX);
+    assert!(written.lines().all(|line| line.starts_with("\x1b[1;97m") && line.ends_with("\x1b[0m")), "{written:?}");
 }
 
 // Given: arguments that do not fit the commands.
@@ -182,20 +216,27 @@ fn i__wrong_arguments_stop_start() {
     folder.write("c.json", "{}");
     for (arguments, told) in [
         (&["a.mp4"][..], "a.mp4"),
-        (&["play"], "play"),
-        (&["play", "a.mp4", "b.mp4"], "b.mp4"),
-        (&["play", "a.mp4", "-c", "c.json"], "-c"),
-        (&["play", "a.mp4", "subtitle"], "subtitle"),
-        (&["play", "a.mp4", "subtitles", "a.srt"], "subtitles"),
-        (&["subtitle", "a.srt"], "subtitle"),
+        (&["-p"], "-p"),
+        (&["--play"], "--play"),
+        (&["-p", "a.mp4", "b.mp4"], "b.mp4"),
+        (&["-p", "a.mp4", "-p", "b.mp4"], "-p"),
+        (&["-p", "a.mp4", "-c", "c.json"], "-c"),
+        (&["-p", "a.mp4", "-cp"], "-cp"),
+        (&["-p", "a.mp4", "-s"], "-s"),
+        (&["-p", "a.mp4", "-s", "a.srt", "b.srt"], "b.srt"),
+        (&["-p", "a.mp4", "--subtitles", "a.srt"], "--subtitles"),
+        (&["-s", "a.srt"], "-s"),
+        (&["-s", "a.srt", "-p", "a.mp4"], "-s"),
         (&["-c"], "-c"),
         (&["-c", "c.json", "-c", "c.json"], "-c"),
-        (&["-c", "c.json", "config", "print"], "config"),
-        (&["config"], "config"),
-        (&["config", "read"], "read"),
-        (&["config", "write"], "write"),
-        (&["config", "write", "a", "b"], "b"),
-        (&["config", "print", "a"], "a"),
+        (&["-c", "c.json", "-cp"], "-cp"),
+        (&["-c", "c.json", "--config-write", "a"], "--config-write"),
+        (&["-cw"], "-cw"),
+        (&["-cw", "a", "b"], "b"),
+        (&["-cp", "a"], "a"),
+        (&["-pa.mp4"], "-pa.mp4"),
+        (&["--play=a.mp4"], "--play=a.mp4"),
+        (&["play", "a.mp4"], "play"),
         (&["--loud"], "--loud"),
         (&[""], ""),
     ] {
@@ -223,14 +264,14 @@ fn i__messages_have_realm_who_and_msg() {
         (&["-c", "none.json"], "CONFIG", "none.json", RED),
         (&["-c", "bad.json"], "CONFIG", "bad.json", RED),
         (&["-c", "cut.json"], "CONFIG", "cut.json", RED),
-        (&["config", "write", "none/a.json"], "CONFIG", "none/a.json", RED),
-        (&["config", "write", "a.json"], "CONFIG", "a.json", GREEN),
+        (&["-cw", "none/a.json"], "CONFIG", "none/a.json", RED),
+        (&["-cw", "a.json"], "CONFIG", "a.json", GREEN),
         (&[], "WINDOW", "pdplay", RED),
         (&["-c", "no\nfile\x1b[31m"], "CONFIG", "no file [31m", RED),
         (&["-c", "bad name\n.json"], "CONFIG", "bad name .json", RED),
         (&["no\r\n\tcommand\u{9b}31m"], "ARGUMENTS", "no   command 31m", RED),
-        (&["play", "a", "b\n\x07c"], "ARGUMENTS", "b  c", RED),
-        (&["config", "write", "a\nb\x1b[31m"], "CONFIG", "a b [31m", GREEN),
+        (&["-p", "a", "b\n\x07c"], "ARGUMENTS", "b  c", RED),
+        (&["-cw", "a\nb\x1b[31m"], "CONFIG", "a b [31m", GREEN),
     ] {
         let (written, succeeds) = run(&folder, arguments);
         assert_eq!(succeeds, color == GREEN, "{arguments:?}");

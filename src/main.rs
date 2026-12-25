@@ -1,4 +1,4 @@
-//! Does what the command says: plays a file in a window, or prints or writes the default config.
+//! Does what the command says: plays a file in a window, or prints the syntax, or prints or writes the default config.
 
 use futures::channel::mpsc;
 use gpui::{App, AppContext, TitlebarOptions, WindowOptions};
@@ -63,6 +63,7 @@ fn run(command: Command) -> Result<io::Result<()>, Message> {
             })?;
             Ok(Message::success("CONFIG", who, "The default config is written").write())
         }
+        Command::Help => Ok(terminal::write_help()),
         Command::PrintConfig => Ok(io::stdout().write_all(DEFAULT.as_bytes())),
     }
 }

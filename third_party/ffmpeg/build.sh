@@ -11,6 +11,8 @@ VULKAN_HEADERS=1.4.369 # The newer ones lack a name that this ffmpeg uses.
 NASM=3.02
 MESON=1.13.1
 JOBS=$(nproc)
+# These libraries read files that anyone may have made. Copying past the end of a buffer ends the player then.
+FORTIFY=-D_FORTIFY_SOURCE=3
 
 fetch() { # url sha256
     local file=build/${1##*/}
@@ -35,7 +37,8 @@ export PATH="$PWD/build/tools/bin:$PATH"
 (
     cd "build/dav1d-$DAV1D"
     python3 "../meson-$MESON/meson.py" setup made --prefix="$out" --libdir=lib --buildtype=release \
-        --default-library=static -Db_staticpic=true -Denable_tools=false -Denable_tests=false >/dev/null
+        --default-library=static -Db_staticpic=true -Denable_tools=false -Denable_tests=false \
+        -Dc_args="$FORTIFY" >/dev/null
     ninja -C made install >/dev/null
 )
 
@@ -50,7 +53,7 @@ PKG_CONFIG_LIBDIR="$out/lib/pkgconfig" ./configure \
     --prefix="$out" --pkg-config-flags=--static \
     --enable-static --disable-shared --enable-pic \
     --disable-autodetect --disable-network --enable-libdav1d \
-    --enable-vulkan --extra-cflags="-I$out/include" \
+    --enable-vulkan --extra-cflags="-I$out/include $FORTIFY" \
     --disable-programs --disable-doc --disable-debug \
     --disable-avdevice --disable-avfilter --disable-swscale \
     --disable-encoders --disable-muxers --disable-demuxer=hls,concat,vobsub \

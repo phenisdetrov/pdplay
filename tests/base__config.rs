@@ -85,7 +85,7 @@ fn i__first_existing_config_is_used() {
 fn i__missing_given_config_stops_start() {
     let folder = Folder::new();
     folder.write("config.json", "{}");
-    let (written, succeeds) = run(&folder, &["-c", "missing.json", "play", "a.mp4"]);
+    let (written, succeeds) = run(&folder, &["-c", "missing.json", "-p", "a.mp4"]);
     assert!(written.starts_with("CONFIG: missing.json: The file cannot be read: ") && !succeeds, "{written}");
 }
 
@@ -373,11 +373,11 @@ fn i__folders_to_go_to_must_exist() {
 fn i__default_folder_must_exist() {
     let folder = Folder::new();
     for home in [None, Some(""), Some("home"), Some("/no/such/home")] {
-        let (written, succeeds) = run_at(&folder, home, &["play", "a.mp4"]);
+        let (written, succeeds) = run_at(&folder, home, &["-p", "a.mp4"]);
         assert!(written.starts_with("CONFIG: default config: \"gotoPath\" ") && !succeeds, "{home:?}: {written}");
     }
     folder.write("config.json", settings(r#"{ "gotoPath": ["/"] }"#));
-    let (written, _) = run_at(&folder, None, &["play", "a.mp4"]);
+    let (written, _) = run_at(&folder, None, &["-p", "a.mp4"]);
     assert!(written.starts_with("WINDOW: "), "{written}");
 }
 
@@ -510,7 +510,7 @@ fn i__wrong_config_stops_start() {
     let folder = Folder::new();
     for (config, told) in cases {
         let file = folder.write("config.json", &config);
-        let (written, succeeds) = run(&folder, &["play", "a.mp4"]);
+        let (written, succeeds) = run(&folder, &["-p", "a.mp4"]);
         let text = written.strip_prefix(&format!("CONFIG: {}: ", file.display()));
         assert!(text.is_some_and(|text| text.contains(told)) && !succeeds, "{config}: {written:?}");
     }
