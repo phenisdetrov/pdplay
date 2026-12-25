@@ -1,5 +1,5 @@
 //! A file whose time starts over in the middle, such as two recordings joined into one, plays as one. Most files have a
-//! single part.
+//! single part. Those that lack what a track gives are not among its parts.
 
 use crate::{
     error::Error,

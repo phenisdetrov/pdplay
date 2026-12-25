@@ -34,20 +34,26 @@ struct Mark {
     is_first: bool,
 }
 
-/// Finds the marks of a container in a block of it.
-type FindMarks = fn(block: &[u8], from: u64) -> Vec<Mark>;
+#[derive(Clone, Copy, PartialEq)]
+enum Container {
+    Transport,
+    Program,
+    Ogg,
+    Flash,
+}
 
 /// The parts of a file that ffmpeg has recognized as `format`: the whole file when its time does not start over.
 pub fn parts(path: &Path, format: &str) -> Vec<Range<u64>> {
-    let find_marks: FindMarks = match format {
-        "mpegts" => transport_marks,
-        "mpeg" => program_marks,
-        "ogg" => ogg_marks,
+    let container = match format {
+        "mpegts" => Container::Transport,
+        "mpeg" => Container::Program,
+        "ogg" => Container::Ogg,
+        "flv" => Container::Flash,
         _ => return Vec::new(),
     };
     let Ok(file) = File::open(path) else { return Vec::new() };
     let size = file.metadata().map_or(0, |metadata| metadata.len());
-    let search = Search { file, find_marks, is_ogg: format == "ogg", is_transport: format == "mpegts" };
+    let search = Search { file, container };
     // A later part can hide an earlier one, so what is on both sides of a seam is searched again.
     let (mut starts, mut left) = (vec![0], vec![0..size]);
     while let Some(range) = left.pop() {
@@ -63,9 +69,7 @@ pub fn parts(path: &Path, format: &str) -> Vec<Range<u64>> {
 
 struct Search {
     file: File,
-    find_marks: FindMarks,
-    is_ogg: bool,
-    is_transport: bool,
+    container: Container,
 }
 
 /// What is known of a part up to some mark in it.
@@ -87,13 +91,22 @@ impl Search {
     }
 
     fn marks(&self, range: Range<u64>) -> Vec<Mark> {
-        (self.find_marks)(&self.read(range.clone()), range.start)
+        self.marks_in(&self.read(range.clone()), range.start)
+    }
+
+    fn marks_in(&self, block: &[u8], from: u64) -> Vec<Mark> {
+        match self.container {
+            Container::Transport => transport_marks(block, from),
+            Container::Program => program_marks(block, from),
+            Container::Ogg => ogg_marks(block, from),
+            Container::Flash => flash_marks(block, from),
+        }
     }
 
     /// The part that starts with these marks.
     fn part(&self, marks: &[Mark]) -> Option<Part> {
         let first = *marks.first()?;
-        if !self.is_ogg {
+        if self.container != Container::Ogg {
             return Some(Part { streams: vec![first.stream], last: first });
         }
         // Every stream of a part starts before the first of them goes on.
@@ -104,14 +117,25 @@ impl Search {
     /// Whether a mark belongs to a later part, `None` when it does not tell. A time may go back by `jump`.
     fn is_past(&self, part: &Part, mark: &Mark, jump: i64) -> Option<bool> {
         let is_known = part.streams.contains(&mark.stream);
-        if self.is_ogg { Some(!is_known) } else { is_known.then(|| mark.time < part.last.time - jump) }
+        if self.container == Container::Ogg {
+            return Some(!is_known);
+        }
+        is_known.then(|| mark.time < part.last.time - jump)
     }
 
-    /// The first mark that tells something in a range.
+    /// The first block with marks that tell something in a range: its first mark of a later part, or the last one of
+    /// this part.
     fn probe(&self, part: &Part, range: Range<u64>) -> Option<(Mark, bool)> {
         range.clone().step_by(BLOCK as usize).find_map(|at| {
-            let marks = self.marks(at..(at + BLOCK + MARK).min(range.end));
-            marks.iter().find_map(|mark| self.is_past(part, mark, 0).map(|is_past| (*mark, is_past)))
+            let (mut part, mut found) = (part.clone(), None);
+            for mark in self.marks(at..(at + BLOCK + MARK).min(range.end)) {
+                match self.is_past(&part, &mark, if found.is_some() { LEAST_JUMP } else { 0 }) {
+                    Some(true) => return Some((mark, true)),
+                    Some(false) => (part.last, found) = (mark, Some((mark, false))),
+                    None => {}
+                }
+            }
+            found
         })
     }
 
@@ -161,8 +185,8 @@ impl Search {
     fn start_after(&self, mut part: Part, end: u64) -> Result<u64, u64> {
         let from = part.last.at;
         let block = self.read(from..end);
-        let marks = (self.find_marks)(&block, from);
-        if self.is_ogg {
+        let marks = self.marks_in(&block, from);
+        if self.container == Container::Ogg {
             let start = marks.iter().find(|mark| mark.is_first && !part.streams.contains(&mark.stream));
             return start.map(|mark| mark.at).ok_or(end);
         }
@@ -175,8 +199,15 @@ impl Search {
                 // A damaged time is alone.
                 if !is_clock_end && follows(next.time - mark.time) {
                     let between = &block[(part.last.at - from) as usize..(mark.at - from) as usize];
-                    let early = self.is_transport.then(|| early_packet(between, part.last.time, mark.time)).flatten();
-                    return Ok(early.map_or(mark.at, |at| part.last.at + at as u64));
+                    let start = match self.container {
+                        Container::Transport => transport_start(between, part.last.time, mark.time),
+                        Container::Flash => flash_header(between),
+                        _ => None,
+                    };
+                    // Without its header an FLV cannot be read.
+                    if start.is_some() || self.container != Container::Flash {
+                        return Ok(start.map_or(mark.at, |at| part.last.at + at as u64));
+                    }
                 }
             }
             part.last = mark;
@@ -222,23 +253,32 @@ fn transport_marks(block: &[u8], from: u64) -> Vec<Mark> {
     marks
 }
 
-/// The first packet of a part may come before its first clock. Its own time tells which clock it belongs to.
-fn early_packet(block: &[u8], last: i64, next: i64) -> Option<usize> {
-    let mut found = None;
+/// Where a part starts that has its first clock right after this block. Some of its packets may come before that, their
+/// own time tells which clock they belong to. In front of all of them are the tables that say what is in the part.
+fn transport_start(block: &[u8], last: i64, next: i64) -> Option<usize> {
+    const START_OF_DATA: [u8; 3] = [0, 0, 1];
+    let (mut tables, mut found) = (None, None);
     for_each_packet(block, |at, packet| {
+        let is_empty = packet[1] & 0x1f == 0x1f && packet[2] == 0xff;
+        if found.is_some() || is_empty {
+            return;
+        }
         let payload = 4 + if packet[3] & 0x20 != 0 { 1 + packet[4] as usize } else { 0 };
-        if packet[1] & 0x40 != 0
-            && let Some(header) = packet.get(payload..payload + 14)
-            && header.starts_with(&[0, 0, 1])
-            && header[7] & 0x80 != 0
-        {
-            let time = mpeg_time(&header[9..14]);
+        let payload = packet.get(payload..).unwrap_or_default();
+        let is_start = packet[1] & 0x40 != 0;
+        if is_start && !payload.starts_with(&START_OF_DATA) {
+            tables.get_or_insert(at);
+            return;
+        }
+        if is_start && payload.len() >= 14 && payload[7] & 0x80 != 0 {
+            let time = mpeg_time(&payload[9..14]);
             if (time - next).abs() < (time - last).abs() {
-                found.get_or_insert(at);
+                found = Some(tables.unwrap_or(at));
             }
         }
+        tables = None;
     });
-    found
+    found.or(tables)
 }
 
 // ---- MPEG-PS: packs that start with a clock
@@ -275,4 +315,30 @@ fn ogg_marks(block: &[u8], from: u64) -> Vec<Mark> {
         Mark { at: from + at as u64, stream, time: 0, is_first: page[5] & 2 != 0 }
     });
     marks.collect()
+}
+
+// ---- FLV: tags, each with its time
+
+fn flash_marks(block: &[u8], from: u64) -> Vec<Mark> {
+    const HEADER: usize = 11;
+    let (mut marks, mut at) = (Vec::new(), 0);
+    while let Some(tag) = block.get(at..at + HEADER) {
+        let number = |bytes: &[u8]| bytes.iter().fold(0, |number, byte| number << 8 | usize::from(*byte));
+        let end = at + HEADER + number(&tag[1..4]);
+        // Sound or pictures, then always 0 there, and after the data the size of all of it.
+        let is_tag = matches!(tag[0], 8 | 9)
+            && tag[8..] == [0; 3]
+            && block.get(end..end + 4).is_some_and(|size| number(size) == end - at);
+        if is_tag {
+            let time = (usize::from(tag[7]) << 24 | number(&tag[4..7])) as i64 * (SECOND / 1000);
+            marks.push(Mark { at: from + at as u64, stream: 0, time, is_first: false });
+        }
+        at = if is_tag { end + 4 } else { at + 1 };
+    }
+    marks
+}
+
+/// Where a file starts, up to its first tag.
+fn flash_header(block: &[u8]) -> Option<usize> {
+    block.windows(13).position(|header| header.starts_with(b"FLV\x01") && header[5..] == [0, 0, 0, 9, 0, 0, 0, 0])
 }

@@ -20,7 +20,7 @@ pub const PICTURES: c_int = 0;
 pub const SOUND: c_int = 1;
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Info {
     pub duration: f64,
     pub picture_duration: f64,

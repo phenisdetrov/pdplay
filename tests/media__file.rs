@@ -464,6 +464,27 @@ fn packets(file: &[u8], before: &[u8], after: &[u8]) -> Vec<u8> {
     file.chunks(188).flat_map(|packet| [before, packet, after].concat()).collect()
 }
 
+/// An FLV with something that is not played between its tags, so that it takes so many bytes.
+fn large_flash(file: &[u8], bytes: usize) -> Vec<u8> {
+    // The header and the size before the first tag, then tags with the size of their data and their own size at the end.
+    let (mut large, mut left) = (file[..13].to_vec(), &file[13..]);
+    let size = |tag: &[u8]| 15 + tag[1..4].iter().fold(0, |size, byte| size << 8 | *byte as usize);
+    let count =
+        std::iter::successors(Some(left), |left| Some(&left[size(left)..]).filter(|left| !left.is_empty())).count();
+    let length = bytes / count;
+    while !left.is_empty() {
+        let (tag, rest) = left.split_at(size(left));
+        large.extend(tag);
+        large.push(15);
+        large.extend(&(length as u32).to_be_bytes()[1..]);
+        large.extend(&tag[4..11]);
+        large.resize(large.len() + length, 0);
+        large.extend((length as u32 + 11).to_be_bytes());
+        left = rest;
+    }
+    large
+}
+
 /// Changes the clock and all times of an MPEG-TS.
 fn later(mut file: Vec<u8>, by: u64) -> Vec<u8> {
     for (number, packet) in file.chunks_mut(188).enumerate() {
@@ -546,7 +567,7 @@ fn has_parts(path: &Path, what: &str, count: usize) {
 
 // Given: files joined from two or three recordings, each with times from its own start on: 100 numbered pictures with a
 // tone from 2 s on in an MPEG-TS, one with packets of 192 bytes, one of 9 MB, one with parts of other sizes between,
-// and an MPEG-PS; Opus and Vorbis in an Ogg; an MPEG-TS whose clock comes to its end and one with a wrong time.
+// an MPEG-PS and FLVs of several sizes; Opus and Vorbis in an Ogg; an MPEG-TS whose clock comes to its end and one with a wrong time.
 // Expected: all pictures and the sound of every part play one after the other, evenly from the start to the end; a seek
 // leads into each part and back; the clock and the wrong time make no new part.
 #[test]
@@ -563,6 +584,8 @@ fn i__time_that_starts_over_plays_as_one_file() {
     wrong_time[with_clock(&numbers, 150) * 188 + 6..][..4].fill(0);
     let with_arrival = packets(&numbers, &[0; 4], &[]);
     let program = read("numbered/numbered_frames.mpg");
+    let flash = read("numbered/numbered_frames.flv");
+    let large_flash = large_flash(&flash, 4_500_000);
     let files = [
         ("MPEG-TS", numbers.repeat(2), 2),
         ("three parts", numbers.repeat(3), 3),
@@ -573,6 +596,11 @@ fn i__time_that_starts_over_plays_as_one_file() {
         ("5.3, 1 and 5.3 MB", [of_size(5_300_000), of_size(1_050_000), of_size(5_300_000)].concat(), 3),
         ("a clock that comes late", [&numbers[..], &without_clock].concat(), 2),
         ("MPEG-PS", program.repeat(2), 2),
+        ("FLV", flash.repeat(2), 2),
+        ("three parts of an FLV", flash.repeat(3), 3),
+        ("9 MB of FLV", large_flash.repeat(2), 2),
+        ("0.03 MB after 4.5 MB of FLV", [&large_flash[..], &flash].concat(), 2),
+        ("one FLV", flash.clone(), 1),
         ("one", numbers.clone(), 1),
         ("the end of the clock", later(numbers.clone(), (1 << 33) - 90_000 * 3), 1),
         ("a wrong time", wrong_time, 1),
@@ -593,6 +621,75 @@ fn i__time_that_starts_over_plays_as_one_file() {
         heard += usize::from(playing.loudness(0.05) > 0.05);
     }
     assert!(heard >= 38, "{heard}");
+}
+
+// Given: recordings of 4 s in an MPEG-TS, joined in several orders: some have numbered pictures with a tone from 2 s on,
+// some only the pictures, some only the sound; the same in an Ogg.
+// Expected: they play evenly to the end. Where there are no pictures the last one stays, or the first one is there
+// already; where there is no sound it is silent. A seek into each part leads to the same.
+#[test]
+fn i__parts_need_not_have_the_same() {
+    let folder = Folder::new();
+    let file = |kind: char| match kind {
+        'b' => read(NUMBERED_TS),
+        'p' => read("numbered/only_pictures.ts"),
+        _ => read("numbered/only_sound.ts"),
+    };
+    for order in ["bs", "bp", "ps", "sp", "sb", "bspb"] {
+        let path = folder.write(order, order.chars().flat_map(file).collect::<Vec<u8>>());
+        let mut playing = Playing::with(open_path(&path).unwrap(), USUAL);
+        let length = playing.player.duration().unwrap();
+        assert_near(length, order.len() as f64 * 4.0, 0.15 * order.len() as f64);
+        let whole = length / order.len() as f64;
+        let mut check = |part: usize| {
+            let kind = order.as_bytes()[part];
+            let what = format!("{order}, part {part}");
+            let mut last = None;
+            for time in [0.5, 1.5, 2.5, 3.5] {
+                let at = part as f64 * whole + time;
+                playing.player.seek(at);
+                playing.player.set_playing(true);
+                playing.settle();
+                let number = carried(&playing.picture()) as f64;
+                let is_loud = playing.loudness(0.2) > 0.05;
+                assert_near(playing.position(), at + 0.2, 0.02);
+                assert_eq!(is_loud, kind != b'p' && time > 2.0, "{what}, {time}");
+                if kind != b's' {
+                    assert!((number - time * 25.0).abs() < 5.0, "{what}, {time}: {number}");
+                } else {
+                    let expected = if order[..part].contains(['b', 'p']) { 99.0 } else { 0.0 };
+                    assert_eq!((number, *last.get_or_insert(number)), (expected, number), "{what}, {time}");
+                }
+            }
+        };
+        (0..order.len()).for_each(&mut check);
+        (0..order.len()).rev().for_each(&mut check);
+
+        let (mut playing, mut numbers, mut heard) = (Playing::with(open_path(&path).unwrap(), USUAL), Vec::new(), 0);
+        while playing.player.is_playing() {
+            let before = playing.position();
+            numbers.push(carried(&playing.picture()));
+            heard += usize::from(playing.loudness(0.04) > 0.05);
+            if before < length - 0.1 {
+                assert_near(playing.position() - before, 0.04, 0.005);
+            }
+            assert!(numbers.len() < 1000, "{order} does not end");
+        }
+        numbers.dedup();
+        let (pictures, sounds) = (order.replace('s', "").len(), order.replace('p', "").len());
+        assert!((93 * pictures..=100 * pictures).contains(&numbers.len()), "{order}: {numbers:?}");
+        assert!((45 * sounds..=52 * sounds).contains(&heard), "{order}: {heard}");
+    }
+
+    let [both, sound] = ["formats/theora.ogg", "formats/opus.ogg"].map(read);
+    for (name, file) in [("both first", [&both[..], &sound].concat()), ("sound first", [&sound[..], &both].concat())] {
+        let mut playing = Playing::with(open_path(&folder.write(name, file)).unwrap(), USUAL);
+        let length = playing.player.duration().unwrap();
+        playing.wait(length - 0.1);
+        assert!(playing.player.is_playing() && playing.player.picture().is_some(), "{name}");
+        playing.wait(0.2);
+        assert!(!playing.player.is_playing(), "{name}");
+    }
 }
 
 // ---- covers

@@ -79,6 +79,11 @@ static int has_alpha_in_packets(const AVStream *stream) {
 
 PdDecoder *pd_decoder_open(PdInput *input, int kind, const PdCard *card, int smallest, char **error) {
     pd_listen();
+    // The file may have been changed since it was looked at.
+    if (input->streams[kind] < 0) {
+        pd_fail(error, "avformat_find_stream_info", "nothing of this kind is there");
+        return NULL;
+    }
     AVStream *stream = input->format->streams[input->streams[kind]], *alpha = NULL;
     int alpha_stream = kind == PD_PICTURES ? input->alpha : -1;
     if (alpha_stream >= 0)
