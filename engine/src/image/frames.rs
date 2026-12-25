@@ -156,6 +156,11 @@ impl Stream for Frames {
         Ok(())
     }
 
+    /// A packet is a whole picture, so not many of them may be kept.
+    fn has_one_start(&self) -> bool {
+        true
+    }
+
     fn send(&mut self, frame: Option<&Self::Data>) -> Result<(), Error> {
         self.sent = frame.cloned();
         self.has_ended = frame.is_none();

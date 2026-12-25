@@ -321,6 +321,53 @@ fn i__shown_pictures_do_not_fill_memory() {
     }
 }
 
+/// A GIF of 800x800 with as many frames of 0.1 seconds, each of which adds a white pixel to the first row.
+fn growing_gif(frames: u16) -> Vec<u8> {
+    let side = 800u16.to_le_bytes();
+    let mut file = [&b"GIF89a"[..], &side, &side, &[0x80, 0, 0, 0, 0, 0, 255, 255, 255]].concat();
+    for frame in 0..frames {
+        file.extend([0x21, 0xf9, 4, 4, 10, 0, 0, 0, 0x2c]);
+        file.extend([frame.to_le_bytes(), [0, 0], [1, 0], [1, 0]].concat());
+        // A single pixel of the second color.
+        file.extend([0, 2, 2, 0x4c, 1, 0]);
+    }
+    file.push(0x3b);
+    file
+}
+
+// Given: a GIF of 300 frames, which would take 770 MB together, in a program of its own; its last frame is gone to at
+// once, then some are stepped back to.
+// Expected: the right frames are shown, and the program has never taken more than 300 MB.
+#[test]
+fn i__long_animation_takes_little_memory() {
+    const NAME: &str = "PDPLAY_TEST_ANIMATION";
+    if std::env::var(NAME).is_err() {
+        let written = run_alone("i__long_animation_takes_little_memory", NAME, "1", &[]);
+        assert!(written.as_ref().is_ok_and(|written| written.contains("it goes on")), "{written:?}");
+        return;
+    }
+    let folder = Folder::new();
+    let playing = Playing::with(open_path(&folder.write("a.gif", growing_gif(300))).unwrap(), USUAL);
+    playing.player.set_playing(false);
+    let check = |frame: u32| {
+        playing.settle();
+        let picture = playing.picture();
+        let [own, next] = [frame, frame + 1].map(|x| color(&picture, ((f64::from(x) + 0.5) / 800.0, 0.0005)));
+        assert!(own == [255; 3] && next != [255; 3], "{frame}: {own:?}, {next:?}");
+    };
+    playing.player.seek(29.95);
+    check(299);
+    for frame in (290..299).rev() {
+        playing.player.step(Step::Backward, Some(&playing.picture()));
+        check(frame);
+    }
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let most = status.lines().find_map(|line| line.strip_prefix("VmHWM:")).unwrap();
+    let most: u64 = most.trim().trim_end_matches(" kB").parse().unwrap();
+    assert!(most < 300_000, "{most} kB");
+    println!("it goes on");
+}
+
 // Given: a file whose pictures are missing for seven seconds in its middle.
 // Expected: the last one stays for so long, then they go on.
 #[test]

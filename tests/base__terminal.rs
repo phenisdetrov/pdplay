@@ -7,7 +7,8 @@ use std::{
     fs,
     process::{Command, Output, Stdio},
     sync::mpsc,
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 /// The real player without a display, so that it cannot open its window. In the folder is all that it may know of: the
@@ -89,6 +90,24 @@ fn i__play_launches_with_file() {
         let launch = given.map(|path| Launch { wd, path: Some(path.into()), subtitles });
         assert_eq!(launches.recv_timeout(Duration::from_millis(if given.is_some() { 5000 } else { 0 })).ok(), launch);
     }
+}
+
+// Given: the real program, which waits for a config that nobody writes.
+// Expected: the system has noted that it is the first to end when there is no memory left.
+#[test]
+fn i__player_is_ended_first_without_memory() {
+    let folder = Folder::with(&[]);
+    assert!(Command::new("mkfifo").arg(folder.path("config.json")).status().unwrap().success());
+    let mut player = pdplay(&folder).args(["-c", "config.json"]).spawn().unwrap();
+    let noted = || fs::read_to_string(format!("/proc/{}/oom_score_adj", player.id())).unwrap_or_default();
+    let start = Instant::now();
+    while noted().trim() != "1000" && start.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let noted = noted();
+    player.kill().unwrap();
+    player.wait().unwrap();
+    assert_eq!(noted.trim(), "1000");
 }
 
 // Given: no display, or one that is not there; a launch with an image, with a file that does not open and without a

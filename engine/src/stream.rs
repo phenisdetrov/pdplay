@@ -36,6 +36,10 @@ pub trait Stream: Send {
     fn read(&mut self) -> Result<Option<Packet<Self::Data>>, Error>;
     /// Reads on from a place that is not after this one, if it can.
     fn seek(&mut self, seconds: f64) -> Result<(), Error>;
+    /// Whether decoding can start only from the beginning of the file.
+    fn has_one_start(&self) -> bool {
+        false
+    }
     /// What tells the last keyframe before `seconds` from the others, if the file lists them up to there.
     fn keyframe(&self, _seconds: f64) -> Option<usize> {
         None
@@ -304,6 +308,11 @@ impl<S: Stream> Streamed<S> {
         (self.has_read_all, self.is_drained, self.is_leaving_out, self.failure) = (false, false, false, None);
         (self.others, self.sent_until, self.left_out) = (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
         self.phase = Phase::Search { back, has_start: takes_any };
+        if self.stream.has_one_start() {
+            // There is nothing to look for, and the packets up to the goal need not be kept.
+            (self.phase, self.read_from, self.keyframe) = (Phase::Run, 0.0, 0.0);
+            self.decoded_until = f64::NEG_INFINITY;
+        }
     }
 
     fn search(&mut self, back: f64, mut has_start: bool) {

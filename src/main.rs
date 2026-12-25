@@ -40,6 +40,8 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<io::Result<()>, Message> {
     match command {
         Command::Play { config, path, subtitles } => {
+            // A file may take all the memory. The system ends this program first then, and not one of the others.
+            let _ = fs::write("/proc/self/oom_score_adj", "1000");
             let variable = |name: &str| env::var_os(name);
             let config = Config::load(config.as_deref(), &config::places(variable), variable)?;
             let wd = env::current_dir().unwrap_or_default();

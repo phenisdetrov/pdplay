@@ -20,6 +20,7 @@ A message has the form `REALM: WHO: MSG`: the stage of the work, the object, a c
 | `pdplay config write PATH` writes the default config to the path, replacing the file that is there | tests/base__terminal.rs i__config_write_replaces_file - writes twice | OK |
 | `pdplay config print` prints the default config to stdout and nothing else | tests/base__terminal.rs i__config_print_prints_only_default_config - in a terminal and not | OK |
 | With arguments that do not fit these commands, such as two files after `play`, the player does not start and writes to the terminal what is wrong | tests/base__terminal.rs i__wrong_arguments_stop_start - 17 wrong launches | OK |
+| When the memory of the computer runs out, the system ends the player before other programs | tests/base__terminal.rs i__player_is_ended_first_without_memory - asks the system what it has noted for the running program | OK |
 | Without a display the player does not start and writes that to the terminal | tests/base__terminal.rs i__without_display_player_does_not_start - without one and with one that is not there | OK |
 | Every message has the form `REALM: WHO: MSG`, on one line and without control characters, whatever is in the names it tells | tests/base__terminal.rs i__messages_have_realm_who_and_msg - every kind, also with control characters in names | OK |
 | In a terminal `REALM: WHO:` is bold bright white, and `MSG` is green for success and red for an error | tests/base__terminal.rs i__messages_have_realm_who_and_msg - runs the program in a terminal | OK |

@@ -19,7 +19,7 @@ An image has no position: it is one picture that stays.
 | A cover does not delay the sound | tests/media__playback.rs i__cover_does_not_delay_sound - plays a sound whose cover takes long to decode | OK |
 | A sound file with a cover plays, seeks and steps as one without | tests/media__playback.rs i__sound_plays_alike_with_cover - does the same with both | OK |
 | Without a sound device the file plays unheard, and it is heard again as soon as there is one | tests/media__playback.rs i__sound_comes_back_with_its_card - takes the sound card away and gives another one | OK |
-| The player keeps only what it soon needs, however unevenly the file is laid out and however long it is dragged or stepped through | tests/media__playback.rs i__reads_only_what_is_soon_needed - counts what is read of a video, also when its sound is over<br>tests/media__playback.rs i__shown_pictures_do_not_fill_memory - counts the large pictures that are kept in a drag and in steps | OK |
+| The player keeps only what it soon needs, however unevenly the file is laid out and however long it is dragged or stepped through | tests/media__playback.rs i__reads_only_what_is_soon_needed - counts what is read of a video, also when its sound is over<br>tests/media__playback.rs i__shown_pictures_do_not_fill_memory - counts the large pictures that are kept in a drag and in steps<br>tests/media__playback.rs i__long_animation_takes_little_memory - goes to the end of a GIF of 300 frames and steps back, in a program of its own | OK |
 
 **Pausing and seeking**
 
