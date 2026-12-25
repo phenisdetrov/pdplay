@@ -1,13 +1,13 @@
 use crate::app::*;
 use gpui_platform_linux::RawKey;
-use pdplay::keys::{BindBy, Combination, Keyboard};
+use pdplay::keys::{Combination, Keyboard, ResolveBy};
 use xkbcommon::xkb::{Keycode, State};
 
 const VIDEO: &str = "video_with_sound.mp4";
 
 /// A video in a window where the keys written there switch the mode of the panel, and only they do anything.
 fn listening(by: &str, keys: &str) -> App {
-    App::open_with(VIDEO, bound(by, &format!(r#""clear": true, "list": [{{ "all.panelModeToggle": {keys} }}]"#)))
+    App::open_with(VIDEO, bound(by, &format!(r#""clear": true, "list": [{{ "all.panelModeCycle": {keys} }}]"#)))
 }
 
 /// Whether pressing this does what the keys do.
@@ -18,7 +18,7 @@ fn works(app: &mut App, pressed: &str) -> bool {
 }
 
 // Given: every key of the table and a key with each modifier of either side pressed in turn, the US layout, both values
-// of `bindBy`.
+// of `resolveBy`.
 // Expected: each is the combination with its name, and none of the others.
 #[test]
 fn i__every_key_has_its_name() {
@@ -34,7 +34,7 @@ fn i__every_key_has_its_name() {
         "lctrl rctrl lalt ralt lshift rshift lsuper rsuper".split(' ').map(|modifier| format!("{modifier}+x"));
     names.extend(modifiers);
     let combinations: Vec<Combination> = names.iter().map(|name| name.parse().unwrap()).collect();
-    for by in [BindBy::Xkb, BindBy::Scancode] {
+    for by in [ResolveBy::Xkb, ResolveBy::Scancode] {
         let (settings, mut keyboard) = (keymap("us", ""), Keyboard::new(by));
         let signs = State::new(&settings);
         keyboard.follow(RawKey::Keymap(settings));
@@ -118,7 +118,7 @@ fn i__keys_held_elsewhere_count_after_focus() {
     assert!(!works(&mut app, "x"));
 }
 
-// Given: `bindBy` is `scancode`; keyboard settings with other layouts and with Caps Lock and Ctrl swapped.
+// Given: `resolveBy` is `scancode`; keyboard settings with other layouts and with Caps Lock and Ctrl swapped.
 // Expected: each key keeps the name that its place has in the US layout, whatever the settings are.
 #[test]
 fn i__scancode_goes_by_place_on_keyboard() {
@@ -131,7 +131,7 @@ fn i__scancode_goes_by_place_on_keyboard() {
     }
 }
 
-// Given: `bindBy` is `xkb`; settings with another Latin layout, with Caps Lock and Ctrl swapped, and with Caps Lock as
+// Given: `resolveBy` is `xkb`; settings with another Latin layout, with Caps Lock and Ctrl swapped, and with Caps Lock as
 // Escape.
 // Expected: a key is what the settings make of it, modifiers too, also after the settings change.
 #[test]
@@ -155,7 +155,7 @@ fn i__xkb_goes_by_keyboard_settings() {
     }
 }
 
-// Given: `bindBy` is `xkb`; settings with a Cyrillic or Greek layout before and after two different Latin ones, and
+// Given: `resolveBy` is `xkb`; settings with a Cyrillic or Greek layout before and after two different Latin ones, and
 // each of them active in turn.
 // Expected: a key has its name from the first Latin layout of the list.
 #[test]
@@ -174,7 +174,7 @@ fn i__xkb_names_keys_by_first_latin_layout() {
     }
 }
 
-// Given: `bindBy` is `xkb`; settings that have only layouts without Latin letters.
+// Given: `resolveBy` is `xkb`; settings that have only layouts without Latin letters.
 // Expected: each key has the name that its place has in the US layout.
 #[test]
 fn i__xkb_without_latin_layout_goes_by_place() {

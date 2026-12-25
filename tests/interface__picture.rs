@@ -26,7 +26,7 @@ fn drag(app: &mut App, from: (f32, f32), through: &[(f32, f32)]) {
 
 /// A window in which nothing but the picture is, on black.
 fn alone(launch: pdplay::launch::Launch) -> App {
-    Setup::new(launch).config(behaviour(r#"{ "backgrounds": ["000000"] }"#)).start()
+    Setup::new(launch).config(behaviour(r#"{ "background": ["000000"] }"#)).start()
 }
 
 fn save(folder: &Folder, width: u32, height: u32, color: impl Fn(u32, u32) -> [u8; 3]) -> pdplay::launch::Launch {
@@ -135,7 +135,7 @@ fn i__zoom_goes_from_1_to_10000_percent() {
         [right - left, bottom - top].map(|length| (length * shot.scale) as i32)
     };
     let folder = Folder::new();
-    let mut app = Setup::of("image_larger_than_window.png").config(behaviour("")).start();
+    let mut app = Setup::of("image_larger_than_window.png").config(hover()).start();
     app.move_to((640.0, 360.0));
     app.turn_wheel(-200.0);
     let [width, height] = on_screen(&mut app);
@@ -190,7 +190,7 @@ fn i__middle_button_moves_picture() {
 // Expected: the first three make it fill its place again, also after the window changes; the others leave it as it is.
 #[test]
 fn i__middle_click_fits_picture_again() {
-    let mut app = Setup::of("video_with_sound.mp4").config(behaviour("")).start();
+    let mut app = Setup::of("video_with_sound.mp4").config(hover()).start();
     app.key("space");
     let first = app.shot();
     let is_first = |app: &mut App| app.shot().is_same(&first, first.whole());
@@ -327,7 +327,7 @@ fn i__transparent_parts_show_background() {
         "svg.svg",
         "svgz.svgz",
     ] {
-        let config = behaviour(r#"{ "backgrounds": ["FF8000", "204060"] }"#);
+        let config = behaviour(r#"{ "background": ["FF8000", "204060"] }"#);
         let mut app = App::open_with(&format!("formats/{name}"), config);
         for background in [backgrounds[0], backgrounds[1], backgrounds[0]] {
             app.wait(0.05);
@@ -358,7 +358,7 @@ fn i__transparent_parts_show_background() {
 fn i__checkerboard_moves_with_picture() {
     for name in ["png.png", "svg.svg"] {
         for steps in [0.0, -3.0, 5.0, 15.0] {
-            let config = behaviour(r#"{ "backgrounds": ["chess-dark"] }"#);
+            let config = behaviour(r#"{ "background": ["chessDark"] }"#);
             let mut app = App::open_with(&format!("formats/{name}"), config);
             // Its corner is here and stays here while it is zoomed.
             app.move_to((100.0, 0.0));

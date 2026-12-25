@@ -4,13 +4,13 @@ use crate::{
     actions::{Action, Place},
     bitrate::{self, Strip},
     config::Config,
-    files::Places,
+    files::Trash,
     folder::{Found, Known, Neighbours, place_of},
     inspector::Inspector,
     keys::Keyboard,
     launch::Launch,
     opening::{Open, Opening, Playing},
-    panel::{self, Panel, SPEED_STEP, SPEEDS, Shown, VOLUMES},
+    panel::{self, Panel, SPEEDS, Shown, VOLUMES},
     picture::{PictureView, too_large},
     pipette::{self, Pipette},
     screen::Screen,
@@ -37,7 +37,6 @@ use std::{
 
 /// How long the cursor is seen after it has moved.
 const CURSOR_STAYS: Duration = Duration::from_secs(1);
-const VOLUME_STEP: f64 = 0.05;
 
 /// What the window holds.
 enum Content {
@@ -72,7 +71,7 @@ struct Drawn {
 
 pub struct PlayerWindow {
     config: Config,
-    places: Places,
+    trash: Trash,
     open: Open,
     /// The one that draws the window, if it decodes too.
     card: Option<Card>,
@@ -95,6 +94,8 @@ pub struct PlayerWindow {
     tree: Option<Entity<Tree>>,
 
     /// The numbers of the current ones in the config.
+    panel_mode: usize,
+    content_filter: usize,
     theme: usize,
     background: usize,
 
@@ -125,7 +126,7 @@ impl PlayerWindow {
         launch: Launch,
         opening: Option<Result<Opening, Error>>,
         config: Config,
-        places: Places,
+        trash: Trash,
         open: Open,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -136,19 +137,21 @@ impl PlayerWindow {
         Self {
             content: Self::content(&launch, opening, card.clone(), window, cx),
             settings: initial_settings(&config),
-            neighbours: Self::neighbours(&launch, &config, &known, window, cx),
+            neighbours: Self::neighbours(&launch, &known, window, cx),
             known,
             card,
             launch,
             drawn: Drawn::default(),
-            picture: cx.new(|_| PictureView::new(config.backgrounds[0])),
-            panel: cx.new(|_| Panel::new(config.panel)),
+            picture: cx.new(|_| PictureView::new(config.background[0])),
+            panel: cx.new(|_| Panel::new(config.panel_mode_cycle[0])),
             strip: None,
             inspector: None,
             tree: None,
-            theme: config.theme,
+            panel_mode: 0,
+            content_filter: 0,
+            theme: 0,
             background: 0,
-            keyboard: Keyboard::new(config.bind_by),
+            keyboard: Keyboard::new(config.resolve_by),
             over_file: Place::Player,
             pressed_in: Place::Player,
             cursor: None,
@@ -156,7 +159,7 @@ impl PlayerWindow {
             was_outside: false,
             hiding_cursor: None,
             config,
-            places,
+            trash,
             open,
         }
     }
@@ -188,14 +191,8 @@ impl PlayerWindow {
     }
 
     /// The files around the one of this launch.
-    fn neighbours(
-        launch: &Launch,
-        config: &Config,
-        known: &Known,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<Neighbours> {
-        let neighbours = cx.new(|_| Neighbours::new(launch.clone(), config.tree_show, known.clone()));
+    fn neighbours(launch: &Launch, known: &Known, window: &mut Window, cx: &mut Context<Self>) -> Entity<Neighbours> {
+        let neighbours = cx.new(|_| Neighbours::new(launch.clone(), known.clone()));
         cx.subscribe_in(&neighbours, window, |player, _, Found(path), window, cx| {
             player.open(path.clone(), window, cx)
         })
@@ -212,7 +209,7 @@ impl PlayerWindow {
         self.leave_file(cx);
         let opening = Opening::start(&launch, self.settings, &self.open);
         self.content = Self::content(&launch, opening, self.card.clone(), window, cx);
-        self.neighbours = Self::neighbours(&launch, &self.config, &self.known, window, cx);
+        self.neighbours = Self::neighbours(&launch, &self.known, window, cx);
         self.launch = launch;
         if let Some(tree) = &self.tree {
             tree.update(cx, |tree, cx| tree.reset_filter(cx));
@@ -243,6 +240,8 @@ impl PlayerWindow {
                 if let Some(path) = place_of(&self.launch) {
                     self.known.remember(&path);
                 }
+                // It may have been switched since the file started opening.
+                playing.player.set_muted(self.settings.is_muted);
                 self.content = Content::File(playing);
                 self.neighbours.update(cx, |neighbours, cx| neighbours.look(cx));
             }
@@ -324,7 +323,7 @@ impl PlayerWindow {
     }
 
     pub fn colors(&self) -> Colors {
-        self.config.themes[self.theme].colors
+        self.config.theme[self.theme].colors
     }
 
     pub fn player(&self) -> Option<&Player> {
@@ -596,17 +595,31 @@ impl PlayerWindow {
 
     fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
-            Action::PanelModeToggle => self.panel.update(cx, |panel, _| panel.switch_mode()),
-            Action::ThemeCycle => self.theme = (self.theme + 1) % self.config.themes.len(),
-            Action::BackgroundCycle => {
-                self.background = (self.background + 1) % self.config.backgrounds.len();
-                self.picture.update(cx, |picture, _| picture.background = self.config.backgrounds[self.background]);
+            Action::PanelModeCycle => {
+                let mode = *next(&self.config.panel_mode_cycle, &mut self.panel_mode);
+                self.panel.update(cx, |panel, _| panel.set_mode(mode));
             }
+            Action::PanelToggle => self.panel.update(cx, |panel, _| panel.toggle()),
+            Action::ThemeCycle => _ = next(&self.config.theme, &mut self.theme),
+            Action::BackgroundCycle => {
+                let background = *next(&self.config.background, &mut self.background);
+                self.picture.update(cx, |picture, _| picture.background = background);
+            }
+            Action::ContentFilterCycle => {
+                let filter = *next(&self.config.tree_content_filter, &mut self.content_filter);
+                if let Some(tree) = &self.tree {
+                    tree.update(cx, |tree, cx| tree.set_content_filter(filter, cx));
+                }
+            }
+            Action::VolumeMute => match self.player() {
+                Some(player) => player.set_muted(!player.settings().is_muted),
+                None => self.settings.is_muted = !self.settings.is_muted,
+            },
             Action::PipetteShow if self.player().is_some_and(Player::has_pictures) => self.over_file = Place::Pipette,
             Action::PipetteHide => self.close_pipette(),
             Action::InspectorShow => self.over_file = Place::Inspector,
             Action::InspectorHide => (self.over_file, self.inspector) = (Place::Player, None),
-            Action::BitrateToggle if self.has_timeline() => {
+            Action::BitrateGraphToggle if self.has_timeline() => {
                 self.strip = if self.strip.is_some() { None } else { Some(Strip::new(self.config.bitrate_unit)) };
             }
             Action::Previous => self.neighbours.update(cx, |neighbours, cx| neighbours.go(-1, cx)),
@@ -626,7 +639,7 @@ impl PlayerWindow {
                     self.act_on_player(action, player);
                 }
                 if let Some(tree) = &self.tree {
-                    let opens_file = self.config.tree_in_opens_file;
+                    let opens_file = self.config.tree_in_open;
                     tree.update(cx, |tree, cx| act_on_tree(action, tree, opens_file, cx));
                 }
             }
@@ -660,19 +673,19 @@ impl PlayerWindow {
             Action::SeekBackward => seek(-self.config.seek_step),
             Action::SeekForwardSecond => seek(self.config.seek_second_step),
             Action::SeekBackwardSecond => seek(-self.config.seek_second_step),
-            Action::SpeedIncrease => change_speed(SPEED_STEP),
-            Action::SpeedDecrease => change_speed(-SPEED_STEP),
-            Action::VolumeIncrease if player.has_sound() => change_volume(VOLUME_STEP),
-            Action::VolumeDecrease if player.has_sound() => change_volume(-VOLUME_STEP),
-            Action::VolumeMute if player.has_sound() => player.set_muted(!player.settings().is_muted),
+            Action::SpeedIncrease => change_speed(self.config.speed_step),
+            Action::SpeedDecrease => change_speed(-self.config.speed_step),
+            Action::VolumeIncrease if player.has_sound() => change_volume(self.config.volume_step),
+            Action::VolumeDecrease if player.has_sound() => change_volume(-self.config.volume_step),
             _ => {}
         }
     }
 
     fn show_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let keys = [Action::QuestionYes, Action::QuestionNo].map(|action| self.config.bindings.keys_of(action));
-        let items = (self.config.tree_show, self.known.clone());
-        let tree = cx.new(|cx| Tree::new(self.launch.clone(), items, self.places.clone(), keys, cx));
+        let items = (self.config.tree_content_filter[self.content_filter], self.known.clone());
+        let (trash, goto_path) = (self.trash.clone(), self.config.goto_path.clone());
+        let tree = cx.new(|cx| Tree::new(self.launch.clone(), items, trash, goto_path, keys, cx));
         cx.subscribe_in(&tree, window, |player, _, event, window, cx| match event {
             tree::Event::Open(path) => {
                 player.tree = None;
@@ -688,7 +701,7 @@ impl PlayerWindow {
     fn follow_renaming(&mut self, from: &Path, to: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = place_of(&self.launch).and_then(|open| moved(&open, from, to)) {
             self.launch.path = Some(path);
-            self.neighbours = Self::neighbours(&self.launch, &self.config, &self.known, window, cx);
+            self.neighbours = Self::neighbours(&self.launch, &self.known, window, cx);
             if self.player().is_some() {
                 self.neighbours.update(cx, |neighbours, cx| neighbours.look(cx));
             }
@@ -790,6 +803,12 @@ impl PlayerWindow {
     }
 }
 
+/// Goes on to the next one of the list, after the last one to the first.
+fn next<'a, T>(list: &'a [T], current: &mut usize) -> &'a T {
+    *current = (*current + 1) % list.len();
+    &list[*current]
+}
+
 fn act_on_tree(action: Action, tree: &mut Tree, in_opens_file: bool, cx: &mut Context<Tree>) {
     match action {
         Action::TreePrevious => tree.select_further(-1),
@@ -801,7 +820,7 @@ fn act_on_tree(action: Action, tree: &mut Tree, in_opens_file: bool, cx: &mut Co
             tree.go_in(cx);
         }
         Action::TreeOut => tree.go_out(cx),
-        Action::TreeHome => tree.go_home(cx),
+        Action::TreeGoTo => tree.go_to_next(cx),
         Action::TreeOpen => tree.open(cx),
         Action::TreeTrash => tree.trash(),
         Action::TreeRename => tree.rename(),

@@ -16,7 +16,7 @@ use gpui_platform_linux::RawKey;
 use pdplay::{
     actions::Place,
     config::Config,
-    files::Places,
+    files::Trash,
     launch::Launch,
     opening::{Open, Opening},
     panel::Mode,
@@ -54,25 +54,47 @@ pub fn panel_of(player: &Player) -> f32 {
     if player.is_still() { 40.0 } else { 52.0 }
 }
 
+/// Reads a config where only the home folder is known, which is this one.
+pub fn parse_at(home: &Path, text: &str) -> Result<Config, String> {
+    Config::parse(text, |name| (name == "HOME").then(|| home.into()))
+}
+
+/// The same with a home folder that nothing depends on.
+pub fn parse(text: &str) -> Result<Config, String> {
+    parse_at(&media(""), text)
+}
+
+/// What the player starts with when there is no config.
+pub fn usual() -> Config {
+    parse("{}").unwrap()
+}
+
 /// A config with these entries of `behaviour`.
 pub fn behaviour(entries: &str) -> Config {
-    Config::parse(&format!(r#"{{ "behaviour": [{entries}] }}"#)).unwrap()
+    parse(&format!(r#"{{ "behaviour": [{entries}] }}"#)).unwrap()
 }
+
+/// The panel is always there, until its mode is switched.
+const ALWAYS: &str = r#"{ "panelModeCycle": ["always", "toggle", "hover"] }"#;
 
 /// The panel is always there.
 pub fn always() -> Config {
-    behaviour(r#"{ "activatePanel": "always" }"#)
+    behaviour(ALWAYS)
 }
 
-/// With the panel always there, `bindBy`, and the contents of `bind`.
+/// The panel appears under the cursor, until its mode is switched.
+pub fn hover() -> Config {
+    behaviour(r#"{ "panelModeCycle": ["hover", "always", "toggle"] }"#)
+}
+
+/// With the panel always there, `resolveBy`, and the rest of `bind`.
 pub fn bound(by: &str, bind: &str) -> Config {
-    let behaviour = format!(r#"[{{ "activatePanel": "always" }}, {{ "bindBy": "{by}" }}]"#);
-    Config::parse(&format!(r#"{{ "bind": {{ {bind} }}, "behaviour": {behaviour} }}"#)).unwrap()
+    parse(&format!(r#"{{ "bind": {{ "resolveBy": "{by}", {bind} }}, "behaviour": [{ALWAYS}] }}"#)).unwrap()
 }
 
 /// The file tree shows everything.
 pub fn all_items() -> Config {
-    behaviour(r#"{ "treeShow": "all" }"#)
+    behaviour(r#"{ "treeContentFilter": ["all"] }"#)
 }
 
 /// What the player gets when it is launched in this folder with this path.
@@ -181,14 +203,13 @@ impl Setup {
             gpui_platform::current_headless_renderer,
         );
         let own = Folder::new();
-        std::fs::create_dir(own.path("home")).unwrap();
-        let places = Places { home: Some(own.path("home")), trash: Some(own.path("data/Trash")) };
+        let trash = Trash(Some(own.path("data/Trash")));
         let opening = match error {
             Some(error) => Some(Err(error)),
             None => Opening::start(&launch, initial_settings(&config), &open),
         };
         let window = cx.open_window(size(px(width), px(height)), |window, cx| {
-            cx.new(|cx| PlayerWindow::new(launch, opening, config, places, open, window, cx))
+            cx.new(|cx| PlayerWindow::new(launch, opening, config, trash, open, window, cx))
         });
         let mut app = App {
             cx,
@@ -222,7 +243,7 @@ pub struct App {
     held: Option<MouseButton>,
     /// What the keys give now.
     signs: State,
-    /// Has `home`, the home folder, and `data/Trash`, the trash.
+    /// Has `data/Trash`, the trash.
     pub own: Folder,
     /// Everything that the sound card has got.
     pub heard: Vec<f32>,

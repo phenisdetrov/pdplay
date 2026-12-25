@@ -1,6 +1,6 @@
 use crate::{app::*, support::*};
 use gpui::MouseButton::{Left, Right};
-use pdplay::config::Config;
+use pdplay::{config::Config, panel::Mode};
 use std::{fs, ops::Range};
 
 const VIDEO: &str = "video_with_sound.mp4";
@@ -119,8 +119,8 @@ fn is_visible(app: &mut App) -> bool {
     panel(app).played().is_some()
 }
 
-fn hover() -> Config {
-    behaviour(r#"{ "activatePanel": "hover" }"#)
+fn toggle() -> Config {
+    behaviour(r#"{ "panelModeCycle": ["toggle", "hover", "always"] }"#)
 }
 
 fn narrow(name: &str, width: f32) -> PanelShot {
@@ -392,7 +392,7 @@ fn i__muted_sound_keeps_its_volume() {
     app.key("k");
     let changed = app.shot();
     assert!(changed.is_same(&muted, icon.clone()) && !changed.is_same(&muted, slider));
-    assert_eq!((app.volume(), app.loudness(0.3)), (105.0, 0.0));
+    assert_eq!((app.volume(), app.loudness(0.3)), (102.0, 0.0));
     app.key("m");
     assert!(app.shot().is_same(&loud, icon.clone()) && app.loudness(0.3) > 0.1);
     app.click((VOLUME, SLIDERS));
@@ -474,13 +474,14 @@ fn i__press_moves_handle_and_goes_on_as_drag() {
     app.move_to((VOLUME + 5.0, SLIDERS));
     assert_near(handle(&mut app, VOLUME), 24.0, 1.0);
 
-    app.drag((SPEED + 80.0, SLIDERS), (SPEED + 80.0, SLIDERS));
-    assert_near(handle(&mut app, SPEED), 80.0, 1.0);
+    // The speed goes by steps, this is the place of 200%.
+    app.drag((SPEED + 76.0, SLIDERS), (SPEED + 76.0, SLIDERS));
+    assert_near(handle(&mut app, SPEED), 76.0, 1.0);
     app.move_to((SPEED + 120.0, SLIDERS));
     assert_near(handle(&mut app, SPEED), 120.0, 1.0);
     let start = app.position();
     app.wait(0.4);
-    assert_near(app.position() - start, 1.0, 0.05);
+    assert_near(app.position() - start, 1.2, 0.05);
     app.release(Left);
     app.move_to((SPEED + 5.0, SLIDERS));
     assert_near(handle(&mut app, SPEED), 120.0, 1.0);
@@ -503,11 +504,11 @@ fn i__drag_goes_anywhere() {
     app.move_to((VOLUME + 72.0, SLIDERS));
     assert_eq!(app.volume(), 50.0);
 
-    app.drag((SPEED + 10.0, SLIDERS), (SPEED + 40.0, 168.0));
+    app.drag((SPEED + 10.0, SLIDERS), (SPEED + 33.0, 168.0));
     assert_eq!(app.speed(), 1.0);
     app.move_to((0.0, 168.0));
     assert_eq!(app.speed(), 0.25);
-    app.move_to((SPEED + 40.0, 0.0));
+    app.move_to((SPEED + 33.0, 0.0));
     app.release(Left);
 
     app.move_to((100.0, TIMELINE));
@@ -614,7 +615,7 @@ fn i__click_seeks_and_moving_press_drags() {
 fn i__config_gives_first_volume_and_speed() {
     let config = |volume: f64| {
         behaviour(&format!(
-            r#"{{ "activatePanel": "always" }}, {{ "defaultVolume": {volume} }}, {{ "defaultSpeed": 150 }}"#
+            r#"{{ "panelModeCycle": ["always"] }}, {{ "defaultVolume": {volume} }}, {{ "defaultSpeed": 150 }}"#
         ))
     };
     let normal = App::open(AUDIO).loudness(0.3);
@@ -667,7 +668,7 @@ fn i__config_gives_first_volume_and_speed() {
 
 // Given: the volume and the speed slider pressed at their ends, the speed slider dragged over its whole length pixel by
 // pixel.
-// Expected: the volume goes from 0% to 250% and is that loud, the speed from 25% to 250% in steps of 25. At 0 nothing
+// Expected: the volume goes from 0% to 250% and is that loud, the speed from 25% to 300% in steps of 25. At 0 nothing
 // is heard and the file goes on.
 #[test]
 fn i__sliders_have_their_ranges() {
@@ -691,7 +692,7 @@ fn i__sliders_have_their_ranges() {
         met.push(app.speed());
     }
     met.dedup();
-    assert_eq!(met, (1..=10).map(|step| f64::from(step) * 0.25).collect::<Vec<_>>());
+    assert_eq!(met, (1..=12).map(|step| f64::from(step) * 0.25).collect::<Vec<_>>());
 }
 
 // Given: a video played for two seconds; the cursor away from the panel, over several places of it and above it; the
@@ -725,7 +726,7 @@ fn i__timeline_and_numbers_are_as_in_mockup() {
         let [left, _, right, _] = app.shot().extent((1004.0..1046.0, PANEL + 14.0..HEIGHT), SURFACE).unwrap();
         assert_near((right - left).into(), digits * 8.65 - 1.5, 1.2);
     }
-    // Five characters each; the x, the point and the last zero of 2.50 stay.
+    // Five characters each; the x, the point and the last zero of 3.00 stay.
     for (x, stays) in [(SPEED, 0.0..8.6), (SPEED + 120.0, 35.0..44.0)] {
         app.click((x, SLIDERS));
         let shot = app.shot();
@@ -746,8 +747,8 @@ fn i__sliders_shrink_in_narrow_window() {
         let (start, end) = (width - edge - length, width - edge);
         assert_eq!([panel.at(start - 9.0, 32.0), panel.at(end + 1.0, 32.0)], [SURFACE; 2], "{width}");
         assert_eq!([panel.at(start + 2.0, 32.0), panel.at(end - 2.0, 32.0)], [FILL, BACKGROUND], "{width}");
-        // The handle at 100%: a third of the way.
-        assert_eq!(panel.at(start + length / 3.0, 25.0), TEXT, "{width}");
+        // The handle at 100%: 75 of the 275 from 25% to 300%.
+        assert_eq!(panel.at(start + length * 75.0 / 275.0, 25.0), TEXT, "{width}");
     }
     let panel = narrow(VIDEO, 488.0);
     assert!(panel.has_drawing(266.0..306.0, 22.0..42.0) && panel.has_drawing(422.0..476.0, 22.0..42.0));
@@ -1165,16 +1166,91 @@ fn i__hover_mode_ignores_everything_else() {
     }
 }
 
-// Given: configs with each of the two modes, and the key P pressed twice while a video plays; the screens in both
-// modes.
-// Expected: the panel is there from the start only with "always"; it goes away and comes back, and the video plays on.
-// The screens never have it.
+// Given: the "toggle" mode from the start and after a switch, a window of the video's proportions; the key O pressed with
+// the cursor away from the panel and over it; the cursor held in both places for long; another file.
+// Expected: the panel is hidden until the key is pressed and then there at once, over the picture, until it is pressed
+// again. The cursor changes nothing, the buttons work while the panel is there, and the next file has it too.
 #[test]
-fn i__mode_is_that_of_config_until_it_is_switched() {
-    for (config, is_always) in [(always(), true), (hover(), false)] {
-        let mut app = App::open_with(VIDEO, config.clone());
-        for expected in [is_always, !is_always, is_always] {
+fn i__toggle_mode_obeys_only_its_key() {
+    let folder = Folder::new();
+    ["a.mp4", "b.mp4"].iter().for_each(|name| folder.copy("video_larger_than_window.mp4", name));
+    for (config, start) in [(toggle(), ""), (always(), "p"), (hover(), "p p")] {
+        let mut app = Setup::new(launch_in(&folder.path(""), "a.mp4")).config(config).size(800.0, 600.0).start();
+        // With the cursor there the panel of the `hover` mode is up when the mode is switched.
+        app.move_to((400.0, 580.0));
+        app.wait(0.5);
+        start.split_whitespace().for_each(|key| app.key(key));
+        let (inside, outside) = ((400.0, 580.0), (400.0, 300.0));
+        let stays = |app: &mut App, expected: bool| {
+            for at in [outside, inside, outside, inside] {
+                app.move_to(at);
+                app.wait(0.5);
+                assert_eq!(is_visible(app), expected, "{start} {at:?}");
+            }
+        };
+        stays(&mut app, false);
+        let hidden = app.shot();
+        [(2.0, 2.0), (797.0, 597.0)].iter().for_each(|at| assert_color(hidden.at(*at), RED));
+        for at in [inside, outside] {
+            app.move_to(at);
+            app.key("o");
+            assert!(is_visible(&mut app));
+            let shot = app.shot();
+            [(2.0, 2.0), (797.0, 2.0), (2.0, 546.0), (797.0, 546.0)]
+                .iter()
+                .for_each(|at| assert_color(shot.at(*at), RED));
+            stays(&mut app, true);
+            app.move_to(at);
+            app.key("o");
+            assert!(!is_visible(&mut app));
+        }
+        stays(&mut app, false);
+
+        let was_playing = app.is_playing();
+        app.click((20.0, 580.0));
+        assert_eq!(app.is_playing(), was_playing, "nothing is there");
+        app.key("o");
+        app.click((20.0, 580.0));
+        assert_ne!(app.is_playing(), was_playing);
+        app.click((100.0, 580.0));
+        app.wait_until(|app| app.file() == "b.mp4");
+        app.settle();
+        stays(&mut app, true);
+    }
+}
+
+// Given: the other two modes, the key O pressed with the cursor away from the panel.
+// Expected: the panel stays as it is.
+#[test]
+fn i__other_modes_ignore_key_of_toggle_mode() {
+    for (config, expected) in [(always(), true), (hover(), false)] {
+        let mut app = App::open_with(VIDEO, config);
+        for _ in 0..2 {
+            app.key("o");
+            app.wait(0.4);
             assert_eq!(is_visible(&mut app), expected);
+        }
+    }
+}
+
+// Given: lists of one, two and three modes, and the key P pressed so often that each list is gone through more than
+// once while a video plays; the screens in all modes.
+// Expected: the first mode of the list is there at start, each press brings the next one, after the last one the first.
+// The panel is there only in the mode "always", and the video plays on. The screens never have it.
+#[test]
+fn i__modes_are_those_of_config() {
+    use Mode::{Always, Hover, Toggle};
+    for (list, modes) in [
+        (r#"["hover"]"#, &[Hover][..]),
+        (r#"["always"]"#, &[Always]),
+        (r#"["hover", "always"]"#, &[Hover, Always]),
+        (r#"["always", "toggle", "hover"]"#, &[Always, Toggle, Hover]),
+        (r#"["toggle", "always", "hover"]"#, &[Toggle, Always, Hover]),
+    ] {
+        let config = behaviour(&format!(r#"{{ "panelModeCycle": {list} }}"#));
+        let mut app = App::open_with(VIDEO, config.clone());
+        for mode in modes.iter().cycle().take(5) {
+            assert_eq!((app.panel_mode(), is_visible(&mut app)), (*mode, *mode == Always), "{list}");
             app.key("p");
         }
         app.wait(0.5);
@@ -1183,9 +1259,14 @@ fn i__mode_is_that_of_config_until_it_is_switched() {
         let mut app = Setup::new(launch_in(&media(""), "missing.mp4")).config(config).start();
         app.move_to((640.0, 688.0));
         app.wait(0.5);
-        for _ in 0..2 {
+        for _ in 0..3 {
             assert!(!app.shot().has_drawing((0.0..WIDTH, PANEL..HEIGHT), SURFACE));
-            app.key("p");
+            app.keys("o p");
         }
     }
+
+    // With nothing to switch to, the panel stays as it is.
+    let mut app = App::open_with(VIDEO, behaviour(r#"{ "panelModeCycle": ["toggle"] }"#));
+    app.keys("o p");
+    assert!(is_visible(&mut app));
 }

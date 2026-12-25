@@ -46,8 +46,7 @@ fn play_to_end(app: &mut App) {
 // the middle button do what they do without it.
 #[test]
 fn i__strip_shows_and_hides() {
-    for (name, config) in
-        [(VIDEO, always()), (VIDEO, behaviour("")), ("audio.flac", always()), ("audio.flac", behaviour(""))]
+    for (name, config) in [(VIDEO, always()), (VIDEO, hover()), ("audio.flac", always()), ("audio.flac", behaviour(""))]
     {
         let mut app = App::open_with(name, config);
         app.key("space");
@@ -155,7 +154,7 @@ fn i__graph_starts_over_for_next_file() {
 #[test]
 fn i__line_and_grid_are_in_their_places() {
     for (config, unit, name) in [("bit", BitrateUnit::Bit, "Mbit/s"), ("byte", BitrateUnit::Byte, "KB/s")] {
-        let config = behaviour(&format!(r#"{{ "activatePanel": "always" }}, {{ "bitrateUnit": "{config}" }}"#));
+        let config = behaviour(&format!(r#"{{ "panelModeCycle": ["always"] }}, {{ "bitrateUnit": "{config}" }}"#));
         let mut app = App::open_with("formats/pcm.wav", config);
         app.key("g");
         play_to_end(&mut app);

@@ -25,9 +25,9 @@ use std::{
 /// So many names are looked into at once, then what was found is shown.
 const PORTION: usize = 64;
 
-/// Which items are shown.
+/// Which items a folder has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Show {
+pub enum ContentFilter {
     All,
     /// Everything but hidden files and folders.
     OnlyVisible,
@@ -111,13 +111,13 @@ impl Known {
 #[derive(Clone)]
 struct Search {
     folder: PathBuf,
-    show: Show,
+    filter: ContentFilter,
     known: Known,
 }
 
 impl Search {
     fn is_visible(&self, name: &OsStr) -> bool {
-        self.show == Show::All || !name.as_bytes().starts_with(b".")
+        self.filter == ContentFilter::All || !name.as_bytes().starts_with(b".")
     }
 
     /// Whatever may be shown, in order.
@@ -137,7 +137,7 @@ impl Search {
 
     /// Whether an item is shown, `None` when it has to be looked into for that.
     fn is_shown(&self, item: &Item) -> Option<bool> {
-        if item.is_folder || self.show != Show::OnlyCapable {
+        if item.is_folder || self.filter != ContentFilter::OnlyCapable {
             return Some(true);
         }
         self.known.recall(&self.folder.join(&item.name))
@@ -187,7 +187,7 @@ impl Search {
     /// Finds the items of the folder and then follows its changes for as long as somebody takes what is found.
     async fn follow(self, updates: mpsc::UnboundedSender<Update>, executor: BackgroundExecutor) {
         // Before the folder is read, so that no change is missed.
-        let mut watch = Watch::new(&self.folder, self.show == Show::OnlyCapable);
+        let mut watch = Watch::new(&self.folder, self.filter == ContentFilter::OnlyCapable);
         let mut is_first = true;
         loop {
             let (mut items, mut unknown) = (Vec::new(), VecDeque::new());
@@ -258,8 +258,8 @@ pub struct Changed(pub Vec<Renaming>);
 impl EventEmitter<Changed> for Folder {}
 
 impl Folder {
-    pub fn new(path: PathBuf, show: Show, known: Known, cx: &mut Context<Self>) -> Self {
-        let search = Search { folder: path.clone(), show, known };
+    pub fn new(path: PathBuf, filter: ContentFilter, known: Known, cx: &mut Context<Self>) -> Self {
+        let search = Search { folder: path.clone(), filter, known };
         let (sender, updates) = mpsc::unbounded();
         let finding = cx.background_spawn(search.clone().follow(sender, cx.background_executor().clone()));
         let taking = cx.spawn(async move |folder, cx| {
@@ -335,7 +335,7 @@ pub fn straighten(path: &Path) -> PathBuf {
     straight
 }
 
-/// The files of the folder of the open one, as far as going from one to another needs them.
+/// The files next to the open one that the player can open, as far as going from one to another needs them.
 struct Row {
     search: Search,
     files: Vec<Item>,
@@ -346,9 +346,10 @@ struct Row {
 }
 
 impl Row {
-    fn read(launch: &Launch, show: Show, known: Known) -> Option<Self> {
+    fn read(launch: &Launch, known: Known) -> Option<Self> {
         let (folder, name) = locate(launch)?;
-        let (search, own) = (Search { folder, show, known }, Item::new(name, false));
+        let search = Search { folder, filter: ContentFilter::OnlyCapable, known };
+        let own = Item::new(name, false);
         let mut files = search.list();
         files.retain(|item| !item.is_folder);
         let before = files.partition_point(|item| item.compare(&own).is_lt());
@@ -372,7 +373,6 @@ impl Row {
 /// The files before and after the open one in its folder.
 pub struct Neighbours {
     launch: Launch,
-    show: Show,
     known: Known,
     /// Whether there is one before it and one after it.
     pub are_there: [bool; 2],
@@ -389,8 +389,8 @@ impl EventEmitter<Found> for Neighbours {}
 
 impl Neighbours {
     /// `launch` is that of the open file.
-    pub fn new(launch: Launch, show: Show, known: Known) -> Self {
-        Self { launch, show, known, are_there: [false; 2], looking: None, going: None }
+    pub fn new(launch: Launch, known: Known) -> Self {
+        Self { launch, known, are_there: [false; 2], looking: None, going: None }
     }
 
     /// Reads the folder in the background.
@@ -399,8 +399,8 @@ impl Neighbours {
         find: impl FnOnce(Row) -> T + Send + 'static,
         cx: &Context<Self>,
     ) -> Task<Option<T>> {
-        let (launch, show, known) = (self.launch.clone(), self.show, self.known.clone());
-        cx.background_spawn(async move { Row::read(&launch, show, known).map(find) })
+        let (launch, known) = (self.launch.clone(), self.known.clone());
+        cx.background_spawn(async move { Row::read(&launch, known).map(find) })
     }
 
     /// Finds out whether there are any, again after each change in the folder.

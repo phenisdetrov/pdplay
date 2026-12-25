@@ -1,21 +1,21 @@
 use crate::{app::*, support::*};
-use pdplay::{config::Config, folder::Show};
+use pdplay::{config::Config, folder::ContentFilter};
 use std::{fs, io::Write, os::unix::fs::symlink, process::Command};
 
 const VIDEO: &str = "video_with_sound.mp4";
 const IMAGE: &str = "image.png";
 
-fn showing(tree_show: Show) -> Config {
-    Config { tree_show, ..always() }
+fn showing(filters: &[ContentFilter]) -> Config {
+    Config { tree_content_filter: filters.to_vec(), ..always() }
 }
 
 // Given: a folder with hidden items, a file of every kind that the player opens, also under wrong names, and what it
 // does not open: broken and empty files, text, a page with a drawing in it, a program and its source, a broken link, a
 // pipe.
-// Expected: each value of `treeShow` shows in both columns what it promises; what the player can open is told by the
+// Expected: each value of `treeContentFilter` shows in both columns what it promises; what the player can open is told by the
 // content.
 #[test]
-fn i__items_are_those_of_tree_show() {
+fn i__items_are_those_of_content_filter() {
     let folder = Folder::with(&["wd/.hidden/", "wd/folder/", "wd/empty.mp4", "wd/.empty"]);
     for name in [
         VIDEO,
@@ -58,9 +58,11 @@ fn i__items_are_those_of_tree_show() {
     let visible: Vec<_> = all.iter().filter(|name| !name.starts_with('.')).cloned().collect();
     let capable: Vec<_> =
         visible.iter().filter(|name| name.starts_with("good") || *name == "folder").cloned().collect();
-    for (show, expected) in [(Show::All, all), (Show::OnlyVisible, visible), (Show::OnlyCapable, capable)] {
+    for (filter, expected) in
+        [(ContentFilter::All, all), (ContentFilter::OnlyVisible, visible), (ContentFilter::OnlyCapable, capable)]
+    {
         for path in ["none", "folder/none"] {
-            let mut app = Setup::new(launch_in(&folder.path("wd"), path)).config(showing(show)).start();
+            let mut app = Setup::new(launch_in(&folder.path("wd"), path)).config(showing(&[filter])).start();
             app.key("tab");
             let items = |app: &mut App| {
                 let read = |tree: &pdplay::tree::Tree| -> Vec<String> {
@@ -73,7 +75,7 @@ fn i__items_are_those_of_tree_show() {
             };
             app.wait_until(|app| items(app).len() >= expected.len());
             app.wait_for_changes();
-            assert_eq!(items(&mut app), expected, "{show:?} {path}");
+            assert_eq!(items(&mut app), expected, "{filter:?} {path}");
         }
     }
 }
@@ -118,7 +120,8 @@ fn i__items_follow_changes_in_folder() {
     let at = |name: &str| folder.path(name);
     let rename = |old: &str, new: &str| fs::rename(at(old), at(new)).unwrap();
     let above = |app: &mut App, name: &str| app.tree(|tree| tree.parent_names().any(|item| item == name));
-    let mut app = Setup::new(launch_in(&at("wd"), "c.mp4")).start();
+    let config = showing(&[ContentFilter::OnlyCapable]);
+    let mut app = Setup::new(launch_in(&at("wd"), "c.mp4")).config(config).start();
     app.key("tab");
     app.expect_names(&["b", "d", "c.mp4"]);
     fs::create_dir(at("wd/a")).unwrap();
@@ -159,7 +162,7 @@ fn i__items_follow_changes_in_folder() {
     folder.copy(IMAGE, "wd/y.png");
     folder.copy(IMAGE, "wd/az.png");
     app.expect_names(&["az.png", "z.png"]);
-    app.keys("escape lshift+f");
+    app.keys("escape x");
     app.expect_names(&["a", "az.png", "c.mp4", "y.png", "z.png"]);
 
     // Another folder, and back.
@@ -183,43 +186,49 @@ fn i__items_follow_changes_in_folder() {
     assert!(app.has_file());
 }
 
-// Given: a folder with folders, hidden files, files that the player cannot open and names in both cases, for each value
-// of `treeShow`; the open file is among those that the tree does not show.
-// Expected: going on with the next file visits the files of the tree in its order, going back does the same backwards.
+// Given: a folder with folders, hidden files, files that the player cannot open and names in both cases, with each
+// content filter of the tree, also after it was switched; the open file is one of the files that the player opens, a
+// hidden one or a text.
+// Expected: always the same: going on with the next file visits the files that the player can open and that are not
+// hidden, in the order of the tree, going back does the same backwards, and the panel knows at which end there are none.
 #[test]
-fn i__neighbours_are_files_of_tree() {
+fn i__neighbours_are_files_that_player_can_open() {
+    use ContentFilter::{All, OnlyCapable, OnlyVisible};
     let folder = Folder::with(&["b folder/", "z/", ".folder/"]);
-    for name in ["10.png", "2.png", "a.png", "B.png", "c.png", ".hidden.png", "Ёж.png", "ель.png", "я.png"] {
-        folder.copy(IMAGE, name);
-    }
-    folder.write("bb.txt", "text");
-    let start = |path: &str, show: Show| Setup::new(launch_in(&folder.path(""), path)).config(showing(show)).start();
-    for (show, count) in [(Show::OnlyCapable, 8), (Show::OnlyVisible, 9), (Show::All, 10)] {
-        let mut app = start("10.png", show);
+    let files = ["10.png", "2.png", "a.png", "B.png", "c.png", "Ёж.png", "ель.png", "я.png"];
+    files.iter().chain(&[".hidden.png"]).for_each(|name| folder.copy(IMAGE, name));
+    ["1.txt", "bb.txt", "яя.txt"].iter().for_each(|name| _ = folder.write(name, "text"));
+    let goes = |app: &mut App, key: &str, to: &str| {
+        app.key(key);
+        app.wait_until(|app| app.file() == to && app.has_file());
+    };
+    for (filters, keys) in [(&[OnlyCapable][..], ""), (&[OnlyVisible], ""), (&[All], ""), (&[All, OnlyVisible], "s")] {
+        let start = |path: &str| Setup::new(launch_in(&folder.path(""), path)).config(showing(filters)).start();
+        let mut app = start(files[0]);
         app.key("tab");
-        app.wait_until(|app| app.names().len() >= count + 2);
+        keys.split_whitespace().for_each(|key| app.key(key));
         app.wait_for_changes();
-        let files: Vec<String> = app.names().into_iter().filter(|name| folder.path(name).is_file()).collect();
-        assert_eq!(files.len(), count);
+        let shown = app.names();
+        assert!(files.iter().all(|name| shown.iter().any(|shown| shown == name)));
+        assert_eq!(shown.iter().any(|name| name == "1.txt"), filters != [OnlyCapable]);
         app.key("tab");
-        // What is not a picture ends on the error screen, where these keys do nothing.
-        let pairs =
-            files.windows(2).flat_map(|pair| [(&pair[0], "lshift+.", &pair[1]), (&pair[1], "lshift+,", &pair[0])]);
-        for (from, key, to) in pairs.filter(|(from, ..)| *from != "bb.txt") {
-            let mut app = start(from, show);
-            app.key(key);
-            app.wait_until(|app| app.file() == *to);
-        }
-        if show != Show::All {
-            let mut app = start(".hidden.png", show);
-            app.key("lshift+,");
-            app.wait_for_changes();
-            assert_eq!(app.file(), ".hidden.png");
-            app.key("lshift+.");
-            app.wait_until(|app| app.file() == "10.png");
-        }
+        files[1..].iter().for_each(|name| goes(&mut app, "lshift+.", name));
+        app.key("lshift+.");
+        app.wait_for_changes();
+        assert_eq!(app.file(), files[7]);
+        files[..7].iter().rev().for_each(|name| goes(&mut app, "lshift+,", name));
+        app.key("lshift+,");
+        app.wait_for_changes();
+        assert_eq!(app.file(), files[0]);
+
+        let mut app = start(".hidden.png");
+        app.key("lshift+,");
+        app.wait_for_changes();
+        assert_eq!(app.file(), ".hidden.png");
+        goes(&mut app, "lshift+.", "10.png");
     }
-    let mut app = start("bb.txt", Show::OnlyCapable);
+    // What does not open ends on the error screen, where these keys do nothing.
+    let mut app = Setup::new(launch_in(&folder.path(""), "bb.txt")).start();
     app.key("lshift+.");
     app.wait_for_changes();
     assert_eq!(app.file(), "bb.txt");

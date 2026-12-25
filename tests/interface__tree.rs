@@ -3,7 +3,7 @@ use gpui::MouseButton::{Left, Middle, Right};
 use pdplay::{
     actions::Place,
     config::Config,
-    folder::{Item, Show},
+    folder::{ContentFilter, Item},
     launch::Launch,
     panel::Mode,
     rows::Rows,
@@ -177,20 +177,20 @@ fn i__tree_opens_in_working_directory_without_folder() {
     }
 }
 
-// Given: `treeInOpensFile` with both values; `tree.in` on a folder and on a file.
+// Given: `treeInOpen` with both values; `tree.in` on a folder and on a file.
 // Expected: a folder opens in the tree. With `true` the file opens and the tree hides, with `false` nothing happens.
 #[test]
 fn i__in_opens_file_only_if_told() {
     let folder = Folder::with(&["folder/x"]);
     folder.copy(SILENT, "a.mp4");
-    for tree_in_opens_file in [false, true] {
-        let config = Config { tree_in_opens_file, ..all_items() };
+    for tree_in_open in [false, true] {
+        let config = Config { tree_in_open, ..all_items() };
         let mut app = Setup::new(launch_in(&folder.path(""), "none")).config(config).start();
         app.go("tab right");
         assert_eq!(app.folder(), folder.path("folder"));
         app.go("left down right");
         app.settle();
-        assert_eq!((app.has_tree(), app.has_file()), (!tree_in_opens_file, tree_in_opens_file));
+        assert_eq!((app.has_tree(), app.has_file()), (!tree_in_open, tree_in_open));
     }
 }
 
@@ -213,29 +213,54 @@ fn i__out_selects_folder_it_came_out_of() {
     }
 }
 
-// Given: the tree in another folder, with a filter; `tree.home` pressed there, in the home folder itself and in a
-// folder inside of it.
-// Expected: both columns show the home folder with what was selected there last, and the filter is reset. In the home
-// folder itself nothing changes.
+// Given: lists of one folder and of three; `tree.goTo` pressed in another folder, with a filter, in the folders of the
+// list and in one inside of them.
+// Expected: from a folder that is not in the list the first one opens, from one of the list the one after it, from the
+// last the first. Both columns show it with what was selected there last, and the filter is reset. When the list has
+// nothing else than the open folder, nothing changes.
 #[test]
-fn i__home_opens_home_folder() {
-    let folder = Folder::with(&["wd/a", "wd/b"]);
-    let mut app = App::browse(&folder, "wd/none");
-    let home = app.own.path("home");
-    ["1", "2", "../beside"].iter().for_each(|name| fs::create_dir_all(home.join(name)).unwrap());
-    ["1/x", "3"].iter().for_each(|name| fs::write(home.join(name), "").unwrap());
+fn i__go_to_goes_through_folders() {
+    let folder = Folder::with(&["wd/a", "wd/b", "home/1/x", "home/2/", "home/3", "beside/", "films/f"]);
+    let to = |names: &[&str]| {
+        let goto_path = names.iter().map(|name| folder.path(name)).collect();
+        let config = Config { goto_path, ..all_items() };
+        let mut app = Setup::new(launch_in(&folder.path(""), "wd/none")).config(config).start();
+        app.go("tab");
+        app
+    };
+    let home = folder.path("home");
+    let mut app = to(&["home"]);
     app.keys("f b escape");
     app.go("g");
     assert_eq!((app.folder(), app.names().join(" "), app.selected()), (home.clone(), "1 2 3".into(), Some("1".into())));
-    assert_eq!(app.tree(|tree| tree.parent_names().collect::<Vec<_>>().join(" ")), "beside home");
+    assert_eq!(app.tree(|tree| tree.parent_names().collect::<Vec<_>>().join(" ")), "beside films home wd");
     app.keys("down f 2 escape g");
     assert_eq!((app.folder(), app.names().join(" ")), (home.clone(), "2".to_owned()));
-    app.go("lshift+f up right");
+    app.go("x up right");
     assert_eq!(app.folder(), home.join("1"));
     app.go("g");
     assert_eq!((app.folder(), app.selected().as_deref()), (home.clone(), Some("1")));
     app.go("down left g");
     assert_eq!((app.folder(), app.selected().as_deref()), (home, Some("2")));
+
+    let mut app = to(&["films", "home", "wd"]);
+    // It opens in the last one.
+    for name in ["films", "home", "wd", "films", "home"] {
+        app.go("g");
+        assert_eq!(app.folder(), folder.path(name));
+    }
+    app.keys("f 1 escape");
+    app.go("g g g");
+    assert_eq!((app.folder(), app.names().join(" ")), (folder.path("home"), "1 2 3".to_owned()));
+    app.go("right g");
+    assert_eq!(app.folder(), folder.path("films"));
+
+    // The same folder twice in a row is no reason to stay.
+    let mut app = to(&["home", "home", "films"]);
+    for name in ["home", "films", "home"] {
+        app.go("g");
+        assert_eq!(app.folder(), folder.path(name));
+    }
 }
 
 // Given: a playing file; another file, a file that does not open and a folder selected in the tree.
@@ -268,6 +293,64 @@ fn i__open_plays_selected_file_and_hides_tree() {
     }
 }
 
+// ---- the content filter
+
+/// Tells the content filter of the tree and what is in the right column.
+fn filtered(app: &mut App) -> (ContentFilter, String) {
+    app.wait_for_changes();
+    (app.tree(|tree| tree.content_filter()), app.names().join(" "))
+}
+
+// Given: a folder with a hidden file, a text and a sound in it, and beside it a hidden folder; lists of one, two and
+// three content filters, also with something typed into the filter; the tree hidden and another file opened between.
+// Expected: the tree starts with the first one of the list, the key goes through it and around, in both columns. The
+// open folder and the filter stay, and the next tree has the content filter of the last one.
+#[test]
+fn i__content_filter_goes_through_list() {
+    use ContentFilter::{All, OnlyCapable, OnlyVisible};
+    let folder = Folder::with(&["wd/.hidden", "wd/sub/", "wd/a.txt", ".beside/"]);
+    folder.copy("audio.flac", "wd/b.flac");
+    folder.copy(SILENT, "wd/c.mp4");
+    let items = |filter| match filter {
+        All => ("sub .hidden a.txt b.flac c.mp4", ".beside wd"),
+        OnlyVisible => ("sub a.txt b.flac c.mp4", "wd"),
+        OnlyCapable => ("sub b.flac c.mp4", "wd"),
+    };
+    for list in [&[OnlyVisible][..], &[OnlyCapable, All], &[All, OnlyVisible, OnlyCapable]] {
+        let config = Config { tree_content_filter: list.to_vec(), ..always() };
+        let mut app = Setup::new(launch_in(&folder.path("wd"), "b.flac")).config(config).start();
+        app.key("tab");
+        for filter in list.iter().chain(list).chain(&list[..1]) {
+            let (names, above) = items(*filter);
+            assert_eq!(filtered(&mut app), (*filter, names.to_owned()));
+            assert_eq!(app.tree(|tree| tree.parent_names().collect::<Vec<_>>().join(" ")), above);
+            assert_eq!((app.folder(), app.selected().as_deref()), (folder.path("wd"), Some("b.flac")));
+            app.key("s");
+        }
+
+        let second = list[1 % list.len()];
+        app.keys("tab tab");
+        assert_eq!(filtered(&mut app), (list[1 % list.len()], items(second).0.to_owned()));
+        app.select("c.mp4");
+        app.key("enter");
+        app.settle();
+        app.key("tab");
+        assert_eq!(filtered(&mut app), (second, items(second).0.to_owned()));
+    }
+
+    let mut app = App::browse(&folder, "wd/none");
+    app.key("escape");
+    let config = Config { tree_content_filter: vec![All, OnlyCapable], ..always() };
+    let mut app = Setup::new(launch_in(&folder.path("wd"), "none")).config(config).start();
+    app.keys("tab f a escape");
+    for names in ["a.txt b.flac", "b.flac", "a.txt b.flac"] {
+        assert_eq!(filtered(&mut app).1, names);
+        app.key("s");
+    }
+    app.key("x");
+    assert_eq!(filtered(&mut app).1, items(OnlyCapable).0);
+}
+
 // ---- the selected item
 
 // Given: a file that plays, a file that does not open, and files that are not in the list; items
@@ -278,15 +361,15 @@ fn i__current_file_is_selected_at_first() {
     let folder = Folder::with(&["broken.mp4", ".hidden.mp4", "folder/"]);
     folder.copy(SILENT, "video.mp4");
     folder.copy(IMAGE, "image.png");
-    for (tree_show, path, selected, count) in [
-        (Show::OnlyCapable, "video.mp4", "video.mp4", 3),
-        (Show::OnlyCapable, "broken.mp4", "folder", 3),
-        (Show::OnlyVisible, "broken.mp4", "broken.mp4", 4),
-        (Show::OnlyVisible, ".hidden.mp4", "folder", 4),
-        (Show::All, ".hidden.mp4", ".hidden.mp4", 5),
-        (Show::All, "missing.mp4", "folder", 5),
+    for (filter, path, selected, count) in [
+        (ContentFilter::OnlyCapable, "video.mp4", "video.mp4", 3),
+        (ContentFilter::OnlyCapable, "broken.mp4", "folder", 3),
+        (ContentFilter::OnlyVisible, "broken.mp4", "broken.mp4", 4),
+        (ContentFilter::OnlyVisible, ".hidden.mp4", "folder", 4),
+        (ContentFilter::All, ".hidden.mp4", ".hidden.mp4", 5),
+        (ContentFilter::All, "missing.mp4", "folder", 5),
     ] {
-        let config = Config { tree_show, ..always() };
+        let config = Config { tree_content_filter: vec![filter], ..always() };
         let mut app = Setup::new(launch_in(&folder.path(""), path)).config(config).start();
         for _ in 0..2 {
             app.key("tab");
@@ -482,12 +565,44 @@ fn i__selection_stays_on_its_item() {
     becomes(&mut app, "ab bb", "bb");
     make("aab");
     becomes(&mut app, "aab ab bb", "bb");
-    app.key("lshift+f");
+    app.key("x");
     ["a", "x", "aab", "ab", "bb"].into_iter().for_each(delete);
     app.expect_names(&[]);
     assert_eq!(app.selected(), None);
     make("a");
     becomes(&mut app, "a", "a");
+}
+
+// Given: folders, sounds, texts and a hidden file, each selected in turn; the content filter switched through all three.
+// Expected: the selection stays on its item for as long as that is shown. In the place of one that goes the one after it
+// is selected, or the last one, and stays so when the other is back.
+#[test]
+fn i__selection_stays_when_content_filter_changes() {
+    let folder = Folder::with(&["d/", "e/", ".a", "b.txt", "z.txt"]);
+    ["c.flac", "f.flac"].iter().for_each(|name| folder.copy("audio.flac", name));
+    // The items: d e .a b.txt c.flac f.flac z.txt
+    for (name, visible, capable) in [
+        ("d", "d", "d"),
+        ("e", "e", "e"),
+        (".a", "b.txt", "c.flac"),
+        ("b.txt", "b.txt", "c.flac"),
+        ("f.flac", "f.flac", "f.flac"),
+        ("z.txt", "z.txt", "f.flac"),
+    ] {
+        let config = Config { tree_content_filter: usual().tree_content_filter, ..always() };
+        let mut app = Setup::new(launch_in(&folder.path(""), "none")).config(config).start();
+        app.key("tab");
+        app.select(name);
+        for (selected, count) in [(visible, 6), (capable, 4), (capable, 7)] {
+            app.key("s");
+            app.wait_until(|app| app.names().len() == count);
+            app.wait_for_changes();
+            assert_eq!(app.selected().as_deref(), Some(selected), "{name}, {count}");
+        }
+        // Once everything is there, what the filter hides leaves the first one selected as always.
+        app.keys("f . t escape");
+        assert_eq!(app.selected().as_deref(), Some("b.txt"));
+    }
 }
 
 // Given: an open folder of 40 items in a folder of 40 items.
@@ -573,7 +688,7 @@ fn i__click_selects_item() {
 
 // Given: the tree with a folder and a video, over a sound file and over the error screen; a click on an item that is
 // selected already, soon after the one that selected it or much later.
-// Expected: the video plays in place of what was there and the tree hides, also with `treeInOpensFile` off; the folder
+// Expected: the video plays in place of what was there and the tree hides, also with `treeInOpen` off; the folder
 // is opened in the tree.
 #[test]
 fn i__click_on_selected_item_opens_it() {
@@ -755,7 +870,7 @@ fn i__filter_is_reset_by_what_leaves_the_list() {
     folder.copy(SILENT, "b/b.mp4");
     let drop = folder.path("b/b.mp4");
     let doings: [(&dyn Fn(&mut App), &[&str]); 6] = [
-        (&|app| app.go("lshift+f"), &["b", "a", "b.mp4"]),
+        (&|app| app.go("x"), &["b", "a", "b.mp4"]),
         (&|app| app.keys("down enter tab"), &["b", "a", "b.mp4"]),
         (&|app| app.drop_files((640.0, 360.0), std::slice::from_ref(&drop)), &["b", "a", "b.mp4"]),
         (&|app| app.go("right"), &["x"]),
@@ -835,14 +950,14 @@ fn i__rename_gives_typed_name() {
     app.keys("r m enter");
     assert!(folder.path("m.l").is_symlink());
 
-    app.keys("lshift+f f a . t escape");
+    app.keys("x f a . t escape");
     assert_eq!(app.names(), ["a.tar.gz"]);
     app.keys("r b enter");
     assert_eq!((app.names().len(), app.selected()), (0, None));
     assert!(folder.path("b.gz").exists());
     app.key("r");
     assert_eq!(app.place(), Place::Tree);
-    app.key("lshift+f");
+    app.key("x");
 
     app.select("none");
     app.move_to((700.0, 300.0));
@@ -1097,7 +1212,7 @@ fn i__taken_name_is_asked_about() {
         assert_eq!(fs::read_to_string(folder.path(taken)).unwrap(), taken);
         let trashed = app.own.path("data/Trash/files").join(taken);
         assert!(is_there(&trashed) && (taken != "full" || trashed.join("inside").exists()), "{taken}");
-        app.key("lshift+f");
+        app.key("x");
         app.wait_for_changes();
         assert_eq!(app.names().iter().filter(|name| *name == taken).count(), 1);
     }
@@ -1223,7 +1338,7 @@ fn i__no_leaves_everything_as_it_was() {
     for no in ["n", "escape"] {
         app.key("d");
         let asked = app.shot();
-        app.keys("x up down left right space f r d tab lshift+f backspace");
+        app.keys("x up down left right space f r d tab x backspace");
         assert!(is_same(&mut app, &asked));
         assert_eq!(app.told().as_deref(), Some("move b to trash?"));
         app.key(no);
@@ -1254,7 +1369,7 @@ fn i__no_leaves_everything_as_it_was() {
 fn i__click_elsewhere_is_no() {
     let folder = Folder::with(&["wd/a", "wd/b", "wd/c", "wd/d"]);
     folder.copy("audio_of_90_seconds.opus", "wd/z.opus");
-    let config = Config { panel: Mode::Always, ..all_items() };
+    let config = Config { panel_mode_cycle: vec![Mode::Always], ..all_items() };
     let mut app = Setup::new(launch_in(&folder.path(""), "wd/z.opus")).config(config).start();
     let show_and = |app: &mut App, keys: &str| {
         while app.has_tree() {
@@ -1436,7 +1551,8 @@ fn i__question_shows_keys_and_cuts_name() {
         (r#"{ "question.yes": ["ctrl+j", "f1"] }, { "question.no": "lshift+alt+k" }"#, ["ctrl+j ", "alt+lshift+k "]),
         (r#"{ "question.yes": null }, { "question.no": "0" }"#, ["", "0 "]),
     ] {
-        let config = Config { tree_show: Show::All, ..bound("xkb", &format!(r#""list": [{bind}]"#)) };
+        let config =
+            Config { tree_content_filter: vec![ContentFilter::All], ..bound("xkb", &format!(r#""list": [{bind}]"#)) };
         let mut app = Setup::new(launch_in(&folder.path(""), "none")).config(config).start();
         app.go("tab");
         // All of it counted from the left end of the row.

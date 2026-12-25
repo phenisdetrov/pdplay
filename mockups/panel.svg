@@ -186,8 +186,8 @@
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -347,7 +347,7 @@
 <rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
 <text x="176" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="start" >0:45:00</text>
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
-<text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x2.50</text>
+<text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x3.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#4a5055" />
 <rect x="1208" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
@@ -510,8 +510,8 @@
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" /></g>
@@ -664,8 +664,8 @@
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -709,8 +709,8 @@
 <text x="227.9" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >can’t seek</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -870,8 +870,8 @@
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -1038,8 +1038,8 @@
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#626a6f" text-anchor="start" >2:05:00</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#1f2326" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#c6cbce" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#9aa2a7" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#1f2326" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#9aa2a7" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#1f2326" />
 <g color="#626a6f" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#b0b7bb" />
@@ -1097,8 +1097,8 @@
 <rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
 <text x="596" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="418" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="418" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="457" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="418" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="450" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="386" y="22" width="20" height="20"/></g>
 <rect x="374" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -1155,8 +1155,8 @@
 <rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
 <text x="476" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="358" y="26" width="60" height="13" rx="0" fill="#111213" />
-<rect x="358" y="26" width="20" height="13" rx="0" fill="#4a5055" />
-<rect x="377" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="358" y="26" width="16" height="13" rx="0" fill="#4a5055" />
+<rect x="373" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="326" y="22" width="20" height="20"/></g>
 <rect x="314" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -1212,8 +1212,8 @@
 <use href="#repeat" x="130" y="22" width="20" height="20"/></g>
 <rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
 <rect x="324" y="26" width="60" height="13" rx="0" fill="#111213" />
-<rect x="324" y="26" width="20" height="13" rx="0" fill="#4a5055" />
-<rect x="343" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="324" y="26" width="16" height="13" rx="0" fill="#4a5055" />
+<rect x="339" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="292" y="22" width="20" height="20"/></g>
 <rect x="280" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
@@ -1243,8 +1243,8 @@
 <rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
 <text x="596" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="418" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="418" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="457" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="418" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="450" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="386" y="22" width="20" height="20"/></g>
 <rect x="374" y="13" width="1" height="39" rx="0" fill="#3b3f42" />

@@ -6,7 +6,7 @@ use xkbcommon::xkb::{self, Keycode, Keymap, Keysym, compose};
 
 /// How a pressed key is recognized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BindBy {
+pub enum ResolveBy {
     /// By the keyboard settings of the system.
     Xkb,
     /// By its place on the keyboard.
@@ -155,7 +155,7 @@ pub struct Press {
 
 /// The keyboard as it is now.
 pub struct Keyboard {
-    by: BindBy,
+    by: ResolveBy,
     keymap: Option<Keymap>,
     /// The first Latin layout of the keymap.
     latin: Option<u32>,
@@ -168,7 +168,7 @@ pub struct Keyboard {
 const XKB_OFFSET: u32 = 8;
 
 impl Keyboard {
-    pub fn new(by: BindBy) -> Self {
+    pub fn new(by: ResolveBy) -> Self {
         Self { by, keymap: None, latin: None, held: Vec::new(), compose: LazyCell::new(new_compose) }
     }
 
@@ -210,7 +210,7 @@ impl Keyboard {
 
     fn is(&self, code: Keycode, (_, scancode, keysyms): Key) -> bool {
         match (self.by, &self.keymap, self.latin) {
-            (BindBy::Xkb, Some(keymap), Some(latin)) => {
+            (ResolveBy::Xkb, Some(keymap), Some(latin)) => {
                 keymap.key_get_syms_by_level(code, latin, 0).iter().any(|keysym| keysyms.contains(&keysym.raw()))
             }
             _ => code.raw() == scancode + XKB_OFFSET,

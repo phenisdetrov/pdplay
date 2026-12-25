@@ -57,26 +57,22 @@ fn is_same_item(one: &Path, other: &Path) -> bool {
     matches!((one, other), (Ok(one), Ok(other)) if one == other)
 }
 
-/// The home folder and the trash of the user, `None` when the system does not tell them.
+/// The folder of the trash of the user, `None` when the system does not tell it.
 #[derive(Clone, Debug, Default)]
-pub struct Places {
-    pub home: Option<PathBuf>,
-    pub trash: Option<PathBuf>,
-}
+pub struct Trash(pub Option<PathBuf>);
 
-impl Places {
+impl Trash {
     /// `variable` reads the environment.
     pub fn new(variable: impl Fn(&str) -> Option<OsString>) -> Self {
         let folder = |name| variable(name).map(PathBuf::from).filter(|path| path.is_absolute());
-        let home = folder("HOME");
-        let data = folder("XDG_DATA_HOME").or_else(|| Some(home.as_ref()?.join(".local/share")));
-        Self { trash: data.map(|data| data.join("Trash")), home }
+        let data = folder("XDG_DATA_HOME").or_else(|| Some(folder("HOME")?.join(".local/share")));
+        Self(data.map(|data| data.join("Trash")))
     }
 
     /// Moves an item to the trash of the user or, from another file system, to the one that this file system has for
     /// the user.
     pub fn throw_away(&self, path: &Path) -> io::Result<()> {
-        if let Some(trash) = &self.trash {
+        if let Some(trash) = &self.0 {
             match put_into(trash, path, path) {
                 Err(error) if error.kind() == ErrorKind::CrossesDevices => {}
                 result => return result,

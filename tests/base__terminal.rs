@@ -24,7 +24,21 @@ fn in_environment(mut command: Command, folder: &Folder) -> Command {
 
 /// What it writes, and whether it succeeds.
 pub fn run(folder: &Folder, arguments: &[&str]) -> (String, bool) {
-    let Output { status, stdout, stderr } = pdplay(folder).args(arguments).output().unwrap();
+    finish(pdplay(folder), arguments)
+}
+
+/// The same with another variable HOME or without it.
+pub fn run_at(folder: &Folder, home: Option<&str>, arguments: &[&str]) -> (String, bool) {
+    let mut command = pdplay(folder);
+    match home {
+        Some(home) => command.env("HOME", home),
+        None => command.env_remove("HOME"),
+    };
+    finish(command, arguments)
+}
+
+fn finish(mut command: Command, arguments: &[&str]) -> (String, bool) {
+    let Output { status, stdout, stderr } = command.args(arguments).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&stderr), "", "{arguments:?}");
     assert!(matches!(status.code(), Some(0 | 1)), "{arguments:?}: {status}");
     (String::from_utf8(stdout).unwrap(), status.success())

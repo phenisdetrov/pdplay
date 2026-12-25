@@ -33,8 +33,8 @@ pub enum Background {
 impl Background {
     pub fn parse(text: &str) -> Option<Self> {
         match text {
-            "chess-dark" => Some(Self::ChessDark),
-            "chess-light" => Some(Self::ChessLight),
+            "chessDark" => Some(Self::ChessDark),
+            "chessLight" => Some(Self::ChessLight),
             _ => parse_color(text).map(Self::Color),
         }
     }

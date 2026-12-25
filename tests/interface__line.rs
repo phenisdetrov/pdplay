@@ -61,7 +61,7 @@ fn i__selecting_moves_cursor_too() {
     app.assert_line(
         "a b/c d|",
         "ctrl+shift+left a_b/c_[d]<, ctrl+shift+left a_b/[c_d]<, ctrl+shift+left a_[b/c_d]<, \
-        ctrl+shift+right a_b[/c_d]<, ctrl+shift+q [a_b/c_d]<, ctrl+shift+e a_b/c_d|",
+        ctrl+shift+right a_b[/c_d]<, ctrl+shift+right a_b/c[_d]<",
     );
     app.assert_line(
         "|a b/c d",
@@ -75,10 +75,9 @@ fn i__selecting_moves_cursor_too() {
     );
     app.assert_line(
         "one [two] three",
-        "ctrl+shift+q [one_]two_three<, ctrl+shift+e one_[two_three], \
-        ctrl+a [one_two_three], shift+left [one_two_thre]e, ctrl+a [one_two_three], left |one_two_three",
+        "ctrl+a [one_two_three], shift+left [one_two_thre]e, ctrl+a [one_two_three], left |one_two_three",
     );
-    app.assert_line("ab|", "ctrl+a [ab], right ab|, ctrl+shift+e ab|");
+    app.assert_line("ab|", "ctrl+a [ab], right ab|, ctrl+shift+right ab|");
 }
 
 // Given: a line; each action that deletes, with and without something selected, also at both ends.
@@ -130,7 +129,7 @@ fn i__cutting_leaves_clipboard() {
 fn i__line_changes_as_in_chrome() {
     let mut app = App::typing();
     let undo = |app: &mut App, steps: &str| {
-        app.keys("escape lshift+f f");
+        app.keys("escape x f");
         app.assert_steps(steps);
     };
     undo(

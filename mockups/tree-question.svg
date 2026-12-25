@@ -190,8 +190,8 @@
 <text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
 <text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
 <rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
-<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
-<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<rect x="1090" y="26" width="33" height="13" rx="0" fill="#4a5055" />
+<rect x="1122" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
 <g color="#7f878c" >
 <use href="#speed" x="1058" y="22" width="20" height="20"/></g>
 <rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />

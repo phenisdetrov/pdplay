@@ -1,10 +1,10 @@
 use crate::{
-    app::{App, PANEL, Rect, Setup, always, behaviour},
+    app::{App, PANEL, Rect, Setup, always, parse, usual},
     support::*,
 };
 use pdplay::{
     config::Config,
-    folder::Show,
+    folder::ContentFilter,
     launch::Launch,
     theme::{Colors, Theme},
 };
@@ -206,7 +206,9 @@ fn i__every_part_has_color_of_theme() {
         ),
     ];
     let shot = |(name, act, _): &Screen, theme: usize| {
-        let config = Config { themes: themes(), theme, tree_show: Show::All, ..always() };
+        let (mut themes, filter) = (themes(), vec![ContentFilter::All]);
+        themes.rotate_left(theme);
+        let config = Config { theme: themes, tree_content_filter: filter, ..always() };
         let path = (!name.is_empty()).then(|| name.into());
         let mut app = Setup::new(Launch { wd: folder.path("all"), path }).config(config).start();
         // Until the files around the open one are found.
@@ -251,8 +253,8 @@ fn i__every_part_has_color_of_theme() {
     assert!(seen.iter().all(|count| *count > 100), "{seen:?}");
 }
 
-/// A config with themes of these names and colors of the window, which starts with the given theme.
-fn config_with(themes: &[(&str, &str)], default: &str) -> Config {
+/// A config with themes of these names and colors of the window.
+fn config_with(themes: &[(&str, &str)]) -> Config {
     let theme = |(name, window): &(&str, &str)| {
         let colors = Colors::NAMES.map(|color| {
             let value = if ["background", "surface"].contains(&color) { window } else { "7F0000" };
@@ -261,14 +263,12 @@ fn config_with(themes: &[(&str, &str)], default: &str) -> Config {
         format!(r#"{{ "{name}": {{ {} }} }}"#, colors.join(", "))
     };
     let list: Vec<String> = themes.iter().map(theme).collect();
-    let text = format!(r#"{{ "themes": [{}], "behaviour": [{{ "defaultTheme": "{default}" }}] }}"#, list.join(", "));
-    Config::parse(&text).unwrap()
+    parse(&format!(r#"{{ "theme": [{}] }}"#, list.join(", "))).unwrap()
 }
 
-// Given: the default themes and a list of three others, one of which has the name of a default one; started with the
-// first, a middle and the last one; `all.themeCycle` over a file, on the error screen and in the file tree, and `t`
+// Given: the default themes and a list of three others, one of which has the name of a default one; `all.themeCycle` over a file, on the error screen and in the file tree, and `t`
 // while the filter is typed.
-// Expected: the window starts with the wanted theme and goes through the list in its order, after the last one to the
+// Expected: the window starts with the first theme and goes through the list in its order, after the last one to the
 // first. Nothing is left of the default ones when there are others. While keys type, the theme stays.
 #[test]
 fn i__theme_cycle_goes_through_themes() {
@@ -276,13 +276,9 @@ fn i__theme_cycle_goes_through_themes() {
     // Those of the window around a file and of the error screen.
     let (dark, light) = ([0x111213, 0x1c1e20], [0xc6cbce, 0xe6e9ea]);
     let colors = [0x102030, 0x405060, 0x708090].map(|color| [color; 2]);
-    for (config, colors) in [
-        (Config::default(), &[dark, light][..]),
-        (behaviour(r#"{ "defaultTheme": "light" }"#), &[light, dark]),
-        (config_with(&mine, "a"), &colors),
-        (config_with(&mine, "dark"), &[colors[1], colors[2], colors[0]]),
-        (config_with(&mine, "b"), &[colors[2], colors[0], colors[1]]),
-    ] {
+    for (config, colors) in
+        [(usual(), &[dark, light][..]), (config_with(&mine), &colors), (config_with(&mine[1..]), &colors[1..])]
+    {
         for (file, before) in [("audio.flac", ""), ("audio.flac", "tab"), ("missing.mp4", ""), ("missing.mp4", "tab")] {
             let mut app = App::open_with(file, config.clone());
             let of_window = usize::from(file == "missing.mp4");

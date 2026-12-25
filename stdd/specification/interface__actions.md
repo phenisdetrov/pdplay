@@ -31,15 +31,15 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `player.seekBackward` | goes back by `seekStep` | `h` `left` |
 | `player.seekForwardSecond` | goes forward by `seekSecondStep` | `shift+l` `shift+right` |
 | `player.seekBackwardSecond` | goes back by `seekSecondStep` | `shift+h` `shift+left` |
-| `player.speedIncrease` | raises the speed by 25% | `shift+k` `shift+up` |
-| `player.speedDecrease` | lowers the speed by 25% | `shift+j` `shift+down` |
-| `player.volumeIncrease` | raises the volume by 5% | `k` `up` |
-| `player.volumeDecrease` | lowers the volume by 5% | `j` `down` |
-| `player.volumeMute` | mutes the sound or brings it back | `m` |
+| `player.speedIncrease` | raises the speed by `speedStep` | `shift+k` `shift+up` |
+| `player.speedDecrease` | lowers the speed by `speedStep` | `shift+j` `shift+down` |
+| `player.volumeIncrease` | raises the volume by `volumeStep` | `k` `up` |
+| `player.volumeDecrease` | lowers the volume by `volumeStep` | `j` `down` |
 | `player.backgroundCycle` | switches to the next background, after the last one to the first | `b` |
 | `player.pipetteShow` | shows the pipette | `c` |
 | `player.inspectorShow` | shows the inspector | `i` |
-| `player.bitrateToggle` | shows or hides the bitrate | `g` |
+| `player.bitrateGraphToggle` | shows or hides the bitrate | `g` |
+| `player.panelToggle` | shows or hides the panel in its `toggle` mode | `o` |
 | `player.quit` | quits the player | `q` |
 | `pipette.pipetteHide` | closes the pipette without copying | `c` `escape` |
 | `inspector.inspectorHide` | hides the inspector | `i` `escape` |
@@ -50,8 +50,9 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `tree.out` | goes to the folder above | `h` `left` |
 | `tree.open` | opens the selected file | `space` `enter` |
 | `tree.filterShow` | starts typing into the filter | `f` |
-| `tree.filterReset` | resets the filter, the folder shows all its items | `shift+f` |
-| `tree.home` | opens the home folder | `g` |
+| `tree.filterReset` | resets the filter | `x` |
+| `tree.contentFilterCycle` | switches to the next content filter of `treeContentFilter`, after the last one to the first | `s` |
+| `tree.goTo` | opens the next folder of `gotoPath`, after the last one the first | `g` |
 | `tree.trash` | moves the selected item to the trash, after a question | `d` |
 | `tree.rename` | starts typing into the name of the selected item | `r` |
 | `filter.filterHide` | stops typing into the filter | `enter` `escape` |
@@ -73,8 +74,6 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `line.selectForwardWord` | selects forward by a small word | `ctrl+shift+right` |
 | `line.selectBackBigWord` | selects back by a big word | `alt+shift+left` |
 | `line.selectForwardBigWord` | selects forward by a big word | `alt+shift+right` |
-| `line.selectBegin` | selects to the beginning | `ctrl+shift+q` |
-| `line.selectEnd` | selects to the end | `ctrl+shift+e` |
 | `line.selectAll` | selects everything | `ctrl+a` |
 | `line.deleteBack` | deletes what is selected, or a character back | `backspace` |
 | `line.deleteForward` | deletes what is selected, or a character forward | `shift+backspace` |
@@ -89,17 +88,20 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `line.redo` | makes it again | `ctrl+shift+z` |
 | `error.treeShow` | shows the file tree | `tab` |
 | `error.copyReport` | copies the log | `ctrl+c` |
-| `all.panelModeToggle` | switches the panel mode | `p` |
-| `all.themeCycle` | switches to the next theme of `themes`, after the last one to the first | `t` |
+| `all.volumeMute` | mutes the sound or brings it back | `m` |
+| `all.panelModeCycle` | switches to the next panel mode of `panelModeCycle`, after the last one to the first | `p` |
+| `all.themeCycle` | switches to the next theme of `theme`, after the last one to the first | `t` |
 | `all.quit` | quits the player | `null` |
 
 | Criteria | Test | Status |
 |----------|------|--------|
-| Every action does what the table says | tests/interface__actions.rs i__player_is_on_its_default_keys - over a file<br>tests/interface__actions.rs i__screen_and_quitting_are_on_their_default_keys - on the error screen, and quitting<br>tests/interface__actions.rs i__tree_is_on_its_default_keys - in the file tree<br>tests/interface__actions.rs i__line_is_on_its_default_keys - in a line<br>tests/interface__actions.rs i__seeking_stops_at_beginning_and_end - at both ends of a file | OK |
+| Every action does what the table says | tests/interface__actions.rs i__player_is_on_its_default_keys - over a file<br>tests/interface__actions.rs i__screen_and_quitting_are_on_their_default_keys - on the error screen, and quitting<br>tests/interface__actions.rs i__tree_is_on_its_default_keys - in the file tree<br>tests/interface__actions.rs i__line_is_on_its_default_keys - in a line<br>tests/interface__actions.rs i__seeking_stops_at_beginning_and_end - at both ends of a file<br>tests/interface__actions.rs i__steps_are_those_of_config - steps of several sizes | OK |
 | Without a config, every action is on its default keys | tests/interface__actions.rs i__player_is_on_its_default_keys - over a file<br>tests/interface__actions.rs i__screen_and_quitting_are_on_their_default_keys - on the error screen, and quitting<br>tests/interface__actions.rs i__tree_is_on_its_default_keys - in the file tree<br>tests/interface__actions.rs i__line_is_on_its_default_keys - in a line | OK |
 | Only the actions of the place that has the keyboard work, and those of `all`, in `rename` and `filter` those of `line` | tests/interface__actions.rs i__only_actions_of_place_with_keyboard_work - every action in every place | OK |
 | In `rename` and `filter` every key that is not of an action there types | tests/interface__actions.rs i__keys_type_into_filter_and_name - presses every key there | OK |
 | When a combination is bound both in `all` and in the place that has the keyboard, the action of that place works | tests/interface__actions.rs i__binding_of_place_goes_before_all - bound in both | OK |
+| `all.volumeMute` works also while no file is open or the open one has no sound; the next file opens muted then | tests/interface__actions.rs i__sound_is_muted_everywhere - mutes in every place | OK |
+| With `seekStep` or `seekSecondStep` set to 0 the actions that have this step do nothing | tests/interface__actions.rs i__steps_are_those_of_config - both set to 0 | OK |
 | An action that the open file has no use for does nothing | tests/interface__actions.rs i__action_without_use_does_nothing - files of each kind | OK |
 | Holding a key repeats seeking, frame steps, volume, speed, moving through the file tree, typing and the actions of `line`; the other actions work once per press | tests/interface__actions.rs i__held_key_repeats_only_some_actions - holds the keys | OK |
 | With `clear` set to `false`, a listed action has the listed keys instead of its default ones, and the other actions keep theirs, except the keys that are listed | tests/interface__actions.rs i__listed_bindings_are_added_to_default_ones - a list of bindings | OK |

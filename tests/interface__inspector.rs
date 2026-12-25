@@ -77,7 +77,7 @@ fn i__inspector_shows_and_hides() {
 // when the panel is not visible.
 #[test]
 fn i__box_fits_its_place() {
-    for config in [always(), behaviour("")] {
+    for config in [always(), hover()] {
         let open = |name: &str, width: f32, height: f32| {
             let mut app = Setup::of(name).config(config.clone()).size(width, height).start();
             app.key("space");

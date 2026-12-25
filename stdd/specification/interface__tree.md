@@ -11,9 +11,19 @@ What isn't it: which items a folder has (media__folder.md); copying or moving fi
 | The right column is the open folder, the left one its parent with the open folder marked | tests/interface__tree.rs i__columns_show_open_folder_and_its_parent - looks at both, also in the root | OK |
 | When a file is given, whether it opened or not, the tree opens in the folder of that file each time it is shown | tests/interface__tree.rs i__tree_opens_in_folder_of_file - paths of many kinds | OK |
 | When no file is given or the folder of the file does not exist, the tree opens in the directory the player was launched from | tests/interface__tree.rs i__tree_opens_in_working_directory_without_folder - no file and missing folders | OK |
-| `tree.in` goes into the selected folder, on a file it does nothing, or opens it with `treeInOpensFile` set to `true` | tests/interface__tree.rs i__in_opens_file_only_if_told - both values of `treeInOpensFile` | OK |
-| `tree.out` goes to the folder above, `tree.home` to the home folder | tests/interface__tree.rs i__out_selects_folder_it_came_out_of - up to the root<br>tests/interface__tree.rs i__home_opens_home_folder - from several folders | OK |
+| `tree.in` goes into the selected folder, on a file it does nothing, or opens it with `treeInOpen` set to `true` | tests/interface__tree.rs i__in_opens_file_only_if_told - both values of `treeInOpen` | OK |
+| `tree.out` goes to the folder above | tests/interface__tree.rs i__out_selects_folder_it_came_out_of - up to the root | OK |
+| `tree.goTo` goes to the first folder of `gotoPath`, and from a folder of `gotoPath` to the one after it, from the last one to the first | tests/interface__tree.rs i__go_to_goes_through_folders - three folders and others | OK |
+| When `gotoPath` has no other folder than the open one, `tree.goTo` does nothing | tests/interface__tree.rs i__go_to_goes_through_folders - one folder | OK |
 | `tree.open` opens the selected file in the same window in place of the current one, and the tree hides | tests/interface__tree.rs i__open_plays_selected_file_and_hides_tree - a file, a broken one and a folder | OK |
+
+**The content filter**
+
+| Criteria | Test | Status |
+|----------|------|--------|
+| Both columns have the items that the content filter lets through: the first one of `treeContentFilter` at start, `tree.contentFilterCycle` switches to the next one, after the last one to the first | tests/interface__tree.rs i__content_filter_goes_through_list - lists of one, two and three | OK |
+| The content filter stays when the tree hides and when another file is opened | tests/interface__tree.rs i__content_filter_goes_through_list - hides the tree and opens a file | OK |
+| Switching the content filter keeps the open folder and what is typed into the filter | tests/interface__tree.rs i__content_filter_goes_through_list - with a filter | OK |
 
 **The selected item**
 
@@ -23,7 +33,7 @@ What isn't it: which items a folder has (media__folder.md); copying or moving fi
 | `tree.previous`, `tree.next` and each step of the wheel move the selection by one item, up to the first and the last one | tests/interface__tree.rs i__previous_and_next_move_selection - the keys<br>tests/interface__tree.rs i__wheel_moves_selection - whole steps and parts of them | OK |
 | Coming out of a folder selects that folder; going into one selects what was selected there last since the tree was shown | tests/interface__tree.rs i__out_selects_folder_it_came_out_of - goes out of several<br>tests/interface__tree.rs i__in_selects_what_was_selected_last - goes in and out | OK |
 | When there is no such item, the first one is selected | tests/interface__tree.rs i__first_item_is_selected_instead_of_missing_one - deletes and filters it | OK |
-| When the items change while the tree is shown, the selection stays on its item; when that one disappears, the one that takes its place is selected, or the last one | tests/interface__tree.rs i__selection_stays_on_its_item - changes the folder in many ways | OK |
+| When the items change while the tree is shown, also with `tree.contentFilterCycle`, the selection stays on its item; when that one disappears, the one that takes its place is selected, or the last one | tests/interface__tree.rs i__selection_stays_on_its_item - changes the folder in many ways<br>tests/interface__tree.rs i__selection_stays_when_content_filter_changes - an item that stays, goes and comes back | OK |
 | A column with more items than it has rows scrolls and keeps the selected item visible | tests/interface__tree.rs i__long_column_scrolls_to_selected_item - goes through 40 items and back | OK |
 | A click on an item of the open folder selects it, a click on the selected one opens the file like `tree.open` or goes into the folder like `tree.in` | tests/interface__tree.rs i__click_selects_item - clicks on items and beside them<br>tests/interface__tree.rs i__click_on_selected_item_opens_it - a folder and a file | OK |
 

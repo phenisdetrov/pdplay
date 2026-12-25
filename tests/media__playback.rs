@@ -685,7 +685,7 @@ fn step(playing: &mut Playing, step: Step) -> usize {
 fn i__steps_show_every_picture_in_turn() {
     use Step::{Backward, Forward};
     for (name, speed) in
-        [NUMBERED, UNEVEN, ANIMATION, ENDLESS].into_iter().flat_map(|name| [1.0, 0.25, 2.5].map(|speed| (name, speed)))
+        [NUMBERED, UNEVEN, ANIMATION, ENDLESS].into_iter().flat_map(|name| [1.0, 0.25, 3.0].map(|speed| (name, speed)))
     {
         let mut playing = Playing::with(open(name), at_speed(speed));
         let times = times(name);
@@ -977,7 +977,7 @@ fn i__volume_is_loudness() {
 #[test]
 fn i__speed_keeps_pitch() {
     let mut usual = 0.0;
-    for speed in [1.0, 0.25, 0.5, 1.5, 2.5] {
+    for speed in [1.0, 0.25, 0.5, 1.5, 2.5, 3.0] {
         for changes in [false, true] {
             let mut playing = Playing::with(open(AUDIO), at_speed(if changes { 1.0 } else { speed }));
             playing.wait(0.2);

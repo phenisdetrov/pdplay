@@ -62,6 +62,6 @@ An image has no position: it is one picture that stays.
 |----------|------|--------|
 | The volume goes from 0% to 250%, 100% is the loudness of the file, 0% is silence | tests/media__playback.rs i__volume_is_loudness - listens to a tone at 5 volumes | OK |
 | Muting silences the sound and keeps the volume | tests/media__playback.rs i__volume_is_loudness - mutes a tone | OK |
-| The speed goes from 25% to 250% in steps of 25% | tests/media__playback.rs i__speed_keeps_pitch - plays at 5 speeds | OK |
-| The speed does not change the pitch of the sound | tests/media__playback.rs i__speed_keeps_pitch - counts the waves of a tone at 5 speeds | OK |
+| The speed goes from 25% to 300% in steps of 25% | tests/media__playback.rs i__speed_keeps_pitch - plays at 6 speeds | OK |
+| The speed does not change the pitch of the sound | tests/media__playback.rs i__speed_keeps_pitch - counts the waves of a tone at 6 speeds | OK |
 | A sound that the sound card has no place for, such as a tone above its range, is left out and not turned into another one | tests/media__playback.rs i__tone_too_high_for_sound_card_is_silent - plays a tone of 30 kHz on a sound card of 48 kHz | OK |

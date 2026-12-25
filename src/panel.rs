@@ -51,8 +51,9 @@ const BOX_EDGE: f32 = 8.0;
 const BOX_BASELINE: f32 = -17.0;
 
 pub const VOLUMES: RangeInclusive<f64> = 0.0..=2.5;
-pub const SPEEDS: RangeInclusive<f64> = 0.25..=2.5;
-pub const SPEED_STEP: f64 = 0.25;
+pub const SPEEDS: RangeInclusive<f64> = 0.25..=3.0;
+/// Of the slider. The keys have a step of their own.
+const SPEED_STEP: f64 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -60,6 +61,8 @@ pub enum Mode {
     Hover,
     /// It takes a space of its own.
     Always,
+    /// It lies over the picture and only a key shows and hides it.
+    Toggle,
 }
 
 /// Without the parts of a second. Times are sums, and what those miss by must not cost a second.
@@ -197,7 +200,7 @@ pub struct Panel {
     width: f32,
     /// The upper edge, for the file that was open last.
     top: f32,
-    /// In the `hover` mode: whether the cursor has brought it up.
+    /// In the `hover` mode: whether the cursor has brought it up. In the `toggle` mode: whether the key has.
     is_raised: bool,
     /// Runs while the cursor is over the place of the hidden panel or away from the visible one.
     turning: Option<Task<()>>,
@@ -240,9 +243,18 @@ impl Panel {
         self.mode == Mode::Always || self.is_raised
     }
 
-    pub fn switch_mode(&mut self) {
-        self.mode = if self.mode == Mode::Always { Mode::Hover } else { Mode::Always };
-        (self.turning, self.is_raised) = (None, self.is_wanted());
+    pub fn set_mode(&mut self, mode: Mode) {
+        if mode != self.mode {
+            self.mode = mode;
+            (self.turning, self.is_raised) = (None, mode == Mode::Hover && self.is_wanted());
+        }
+    }
+
+    /// Shows or hides it in the `toggle` mode.
+    pub fn toggle(&mut self) {
+        if self.mode == Mode::Toggle {
+            self.is_raised = !self.is_raised;
+        }
     }
 
     fn is_wanted(&self) -> bool {
@@ -250,9 +262,9 @@ impl Panel {
             || self.cursor.is_some_and(|cursor| contains((0.0, self.top, self.width, self.height()), cursor))
     }
 
-    /// Shows or hides it when the cursor has been there long enough.
+    /// Shows or hides it in the `hover` mode when the cursor has been there long enough.
     fn turn(&mut self, cx: &mut Context<Self>) {
-        if self.mode == Mode::Always || self.is_wanted() == self.is_raised {
+        if self.mode != Mode::Hover || self.is_wanted() == self.is_raised {
             self.turning = None;
         } else if self.turning.is_none() {
             self.turning = Some(cx.spawn(async move |panel, cx| {

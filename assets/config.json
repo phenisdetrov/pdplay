@@ -1,6 +1,8 @@
 {
   "bind": {
     "clear": false,
+    "resolveBy": "scancode",
+    "description": "resolveBy: how a pressed key is recognized. \"scancode\": by its place on the keyboard. \"xkb\": by the keyboard settings of the system. Values: \"scancode\", \"xkb\".",
     "list": [
       {
         "player.treeShow": "tab",
@@ -48,23 +50,19 @@
       },
       {
         "player.speedIncrease": ["shift+k", "shift+up"],
-        "description": "Raises the speed by 25%."
+        "description": "Raises the speed by speedStep."
       },
       {
         "player.speedDecrease": ["shift+j", "shift+down"],
-        "description": "Lowers the speed by 25%."
+        "description": "Lowers the speed by speedStep."
       },
       {
         "player.volumeIncrease": ["k", "up"],
-        "description": "Raises the volume by 5%."
+        "description": "Raises the volume by volumeStep."
       },
       {
         "player.volumeDecrease": ["j", "down"],
-        "description": "Lowers the volume by 5%."
-      },
-      {
-        "player.volumeMute": "m",
-        "description": "Mutes the sound or brings it back."
+        "description": "Lowers the volume by volumeStep."
       },
       {
         "player.backgroundCycle": "b",
@@ -79,8 +77,12 @@
         "description": "Shows the inspector: what the file consists of and what is written in it."
       },
       {
-        "player.bitrateToggle": "g",
+        "player.bitrateGraphToggle": "g",
         "description": "Shows or hides the bitrate of the last 60 seconds."
+      },
+      {
+        "player.panelToggle": "o",
+        "description": "Shows or hides the panel in its \"toggle\" mode."
       },
       {
         "player.quit": "q",
@@ -123,12 +125,16 @@
         "description": "Starts typing into the filter."
       },
       {
-        "tree.filterReset": "shift+f",
-        "description": "Resets the filter, the folder shows all its items."
+        "tree.filterReset": "x",
+        "description": "Resets the filter."
       },
       {
-        "tree.home": "g",
-        "description": "Opens the home folder."
+        "tree.contentFilterCycle": "s",
+        "description": "Switches to the next content filter of treeContentFilter, after the last one to the first."
+      },
+      {
+        "tree.goTo": "g",
+        "description": "Opens the next folder of gotoPath, after the last one the first."
       },
       {
         "tree.trash": "d",
@@ -215,14 +221,6 @@
         "description": "Selects forward by a big word."
       },
       {
-        "line.selectBegin": "ctrl+shift+q",
-        "description": "Selects to the beginning."
-      },
-      {
-        "line.selectEnd": "ctrl+shift+e",
-        "description": "Selects to the end."
-      },
-      {
         "line.selectAll": "ctrl+a",
         "description": "Selects everything."
       },
@@ -279,12 +277,16 @@
         "description": "Copies the log."
       },
       {
-        "all.panelModeToggle": "p",
-        "description": "Switches the panel mode."
+        "all.volumeMute": "m",
+        "description": "Mutes the sound or brings it back."
+      },
+      {
+        "all.panelModeCycle": "p",
+        "description": "Switches to the next panel mode of panelModeCycle, after the last one to the first."
       },
       {
         "all.themeCycle": "t",
-        "description": "Switches to the next theme of themes, after the last one to the first."
+        "description": "Switches to the next theme of theme, after the last one to the first."
       },
       {
         "all.quit": null,
@@ -294,8 +296,8 @@
   },
   "behaviour": [
     {
-      "activatePanel": "hover",
-      "description": "The mode of the panel at start. \"hover\": it appears when the cursor is held over its place. \"always\": it stays visible. Values: \"hover\", \"always\"."
+      "panelModeCycle": ["toggle", "always", "hover"],
+      "description": "The modes of the panel. The first one is used at start, all.panelModeCycle switches to the next one. \"toggle\": only player.panelToggle shows and hides it. \"always\": it stays visible. \"hover\": it appears when the cursor is held over its place. Values: a list of \"toggle\", \"always\" and \"hover\"."
     },
     {
       "defaultVolume": 100,
@@ -303,46 +305,50 @@
     },
     {
       "defaultSpeed": 100,
-      "description": "The speed at start, in percent. Values: from 25 to 250 in steps of 25."
+      "description": "The speed at start, in percent. Values: from 25 to 300 in steps of 25."
     },
     {
       "secondLaunch": "replace",
       "description": "What launching with another file does while the player is open. \"replace\": the file replaces the one in the open window. \"instance\": the file opens in its own window. Values: \"replace\", \"instance\"."
     },
     {
-      "seekStep": 5000,
-      "description": "The step of player.seekForward and player.seekBackward, in milliseconds. Values: whole numbers above 0."
+      "seekStep": 3000,
+      "description": "The step of player.seekForward and player.seekBackward, in milliseconds. At 0 these keys do nothing. Values: whole numbers from 0 to 3600000."
     },
     {
-      "seekSecondStep": 30000,
-      "description": "The step of player.seekForwardSecond and player.seekBackwardSecond, in milliseconds. Values: whole numbers above 0."
+      "seekSecondStep": 10000,
+      "description": "The step of player.seekForwardSecond and player.seekBackwardSecond, in milliseconds. At 0 these keys do nothing. Values: whole numbers from 0 to 3600000."
     },
     {
-      "treeShow": "onlyCapable",
-      "description": "What the file tree shows. \"all\": everything. \"onlyVisible\": everything but hidden files and folders. \"onlyCapable\": the folders and the files the player can open, without the hidden ones. Values: \"all\", \"onlyVisible\", \"onlyCapable\"."
+      "treeContentFilter": ["all", "onlyVisible", "onlyCapable"],
+      "description": "What the file tree shows. The first one is used at start, tree.contentFilterCycle switches to the next one. \"all\": everything. \"onlyVisible\": everything but hidden files and folders. \"onlyCapable\": the folders and the files the player can open, without the hidden ones. Values: a list of \"all\", \"onlyVisible\" and \"onlyCapable\"."
     },
     {
-      "treeInOpensFile": false,
+      "treeInOpen": false,
       "description": "Whether tree.in on a file opens it. Values: true, false."
     },
     {
-      "backgrounds": ["chess-dark", "chess-light", "000000", "FFFFFF"],
-      "description": "The backgrounds under the transparent parts of a video or image. The first one is used at start, player.backgroundCycle switches to the next one. Values: a list of colors as RRGGBB, \"chess-dark\" and \"chess-light\"."
-    },
-    {
-      "defaultTheme": "dark",
-      "description": "The theme at start, all.themeCycle switches to the next one. Values: the name of a theme from themes."
+      "background": ["chessDark", "chessLight", "000000", "FFFFFF"],
+      "description": "The backgrounds under the transparent parts of a video or image. The first one is used at start, player.backgroundCycle switches to the next one. Values: a list of \"chessDark\", \"chessLight\" and colors as RRGGBB."
     },
     {
       "bitrateUnit": "bit",
       "description": "The unit of every bitrate, in the graph and in the inspector. \"bit\": Kbit/s, Mbit/s and Gbit/s. \"byte\": KB/s, MB/s and GB/s. The sizes of files are always in bytes. Values: \"bit\", \"byte\"."
     },
     {
-      "bindBy": "xkb",
-      "description": "How pressed keys are recognized. \"xkb\": by the keyboard settings of the system. \"scancode\": by their place on the keyboard. Values: \"xkb\", \"scancode\"."
+      "speedStep": 25,
+      "description": "The step of player.speedIncrease and player.speedDecrease, in percent. Values: 25, 50, 75, 100."
+    },
+    {
+      "volumeStep": 2,
+      "description": "The step of player.volumeIncrease and player.volumeDecrease, in percent. Values: whole numbers from 1 to 100."
+    },
+    {
+      "gotoPath": ["$HOME"],
+      "description": "The folders that tree.goTo goes to, one after another. Values: a list of full paths of folders that exist. $NAME in a path is a variable of the environment."
     }
   ],
-  "themes": [
+  "theme": [
     {
       "dark": {
         "background": "111213",

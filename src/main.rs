@@ -5,7 +5,7 @@ use gpui::{App, AppContext, TitlebarOptions, WindowOptions};
 use gpui_platform_linux::listen_to_raw_keys;
 use pdplay::{
     config::{self, Config, DEFAULT},
-    files::Places,
+    files::Trash,
     launch::{self, Launch, Listener, SecondLaunch},
     opening::{Open, Opening},
     sheet::Assets,
@@ -37,7 +37,8 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<io::Result<()>, Message> {
     match command {
         Command::Play { config, path } => {
-            let config = Config::load(config.as_deref(), &config::places(|name| env::var_os(name)))?;
+            let variable = |name: &str| env::var_os(name);
+            let config = Config::load(config.as_deref(), &config::places(variable), variable)?;
             play(Launch { wd: env::current_dir().unwrap_or_default(), path }, config).map(Ok)
         }
         Command::WriteConfig(path) => {
@@ -82,10 +83,10 @@ fn play(launch: Launch, config: Config) -> Result<(), Message> {
             titlebar: Some(TitlebarOptions { title: Some("pdplay".into()), ..Default::default() }),
             ..Default::default()
         };
-        let places = Places::new(|name| env::var_os(name));
+        let trash = Trash::new(|name| env::var_os(name));
         let window = cx.open_window(options, move |window, cx| {
             cx.new(|cx| {
-                let player = PlayerWindow::new(launch, opening, config, places, open, window, cx);
+                let player = PlayerWindow::new(launch, opening, config, trash, open, window, cx);
                 player.follow(launches, window, cx);
                 // They come while the platform is busy and are dealt with right after that.
                 let (sender, keys) = mpsc::unbounded();

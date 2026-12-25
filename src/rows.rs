@@ -8,6 +8,9 @@ pub struct Rows {
     pub items: Vec<Arc<Item>>,
     /// The item to select, which may be not there.
     wanted: Option<Arc<Item>>,
+    /// Whether the one that takes its place is selected when it is not there, and not the first one. So it is until
+    /// everything is found.
+    has_place: bool,
     /// Whether everything that was in the folder from the start is found.
     is_whole: bool,
 }
@@ -25,9 +28,16 @@ impl Rows {
         self.position(&self.wanted.as_ref()?.name)
     }
 
-    /// When the item to select is not there, the first one is selected.
+    /// When the item to select is not there, another one is selected.
     pub fn selected_index(&self) -> usize {
-        self.wanted_index().unwrap_or(0)
+        let other = || self.wanted.as_ref().filter(|_| self.has_place).map_or(0, |wanted| self.place_of(wanted));
+        self.wanted_index().unwrap_or_else(other)
+    }
+
+    /// Where the item is or would be, no further than the last one.
+    fn place_of(&self, wanted: &Item) -> usize {
+        let before = self.items.partition_point(|item| item.compare(wanted).is_lt());
+        before.min(self.items.len().saturating_sub(1))
     }
 
     pub fn selected(&self) -> Option<&Arc<Item>> {
@@ -46,6 +56,15 @@ impl Rows {
         self.select(self.selected_index());
     }
 
+    /// Forgets everything but the selection, before the same folder is read in another way.
+    pub fn start_anew(&mut self) {
+        // Before everything is found, another item may only stand in for the one to select.
+        if self.is_whole {
+            self.hold();
+        }
+        *self = Self { wanted: self.wanted.take(), has_place: true, ..Self::default() };
+    }
+
     pub fn sift(&mut self, items: &[Arc<Item>], filter: &str) {
         self.items = items.iter().filter(|item| item.matches(filter)).cloned().collect();
     }
@@ -54,14 +73,17 @@ impl Rows {
     pub fn follow(&mut self, items: &[Arc<Item>], is_whole: bool, renamed: &[Renaming], filter: &str) {
         let (selected, was_there) = (self.selected().cloned(), self.wanted_index().is_some());
         self.sift(items, filter);
+        if is_whole && self.has_place {
+            self.hold();
+            self.has_place = false;
+        }
         // Until everything is found, the first item only stands in for the one to select.
         if !mem::replace(&mut self.is_whole, is_whole) && !was_there {
             return;
         }
         let Some(selected) = selected else { return };
         let name = follow_name(&selected.name, renamed);
-        let next = || self.items.partition_point(|item| item.compare(&selected).is_lt());
-        let index = self.position(name).unwrap_or_else(next).min(self.items.len().saturating_sub(1));
+        let index = self.position(name).unwrap_or_else(|| self.place_of(&selected));
         // What the filter hides stays the item to select for as long as nothing happens to the first one.
         if index != self.selected_index() || !renamed.is_empty() {
             self.select(index);

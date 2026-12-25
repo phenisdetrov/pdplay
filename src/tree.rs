@@ -3,8 +3,8 @@
 //! Its coordinates are those of mockups/tree.svg.
 
 use crate::{
-    files::{self, Places},
-    folder::{Changed, Folder, Item, Known, Show, locate, straighten},
+    files::{self, Trash},
+    folder::{Changed, ContentFilter, Folder, Item, Known, locate, straighten},
     launch::Launch,
     line::{self, Edit, Line},
     rows::{Rows, follow_name},
@@ -120,9 +120,11 @@ pub enum Mode {
 }
 
 pub struct Tree {
-    show: Show,
+    content_filter: ContentFilter,
     known: Known,
-    places: Places,
+    trash: Trash,
+    /// The folders to go to, never none.
+    goto_path: Vec<PathBuf>,
     /// The keys that say yes and no to a question.
     keys: [Option<String>; 2],
     parent: Column,
@@ -146,8 +148,9 @@ impl Tree {
     /// Opens in the folder of the file of this launch.
     pub fn new(
         launch: Launch,
-        (show, known): (Show, Known),
-        places: Places,
+        (content_filter, known): (ContentFilter, Known),
+        trash: Trash,
+        goto_path: Vec<PathBuf>,
         keys: [Option<String>; 2],
         cx: &mut Context<Self>,
     ) -> Self {
@@ -163,9 +166,10 @@ impl Tree {
             let _ = tree.update(cx, |tree, cx| tree.go_to(folder, file, cx));
         });
         Self {
-            show,
+            content_filter,
             known,
-            places,
+            trash,
+            goto_path,
             keys,
             parent: Column::default(),
             open: Column::default(),
@@ -189,6 +193,10 @@ impl Tree {
     /// The path of the open folder.
     pub fn path(&self) -> &Path {
         &self.open.path
+    }
+
+    pub fn content_filter(&self) -> ContentFilter {
+        self.content_filter
     }
 
     /// The names in the right column, also those that are scrolled away.
@@ -270,9 +278,9 @@ impl Tree {
         self.open.rows.select(self.open.rows.selected_index().saturating_add_signed(items).min(last));
     }
 
-    /// A column with the items of a folder.
-    fn column(&self, path: &Path, wanted: Option<Arc<Item>>, cx: &mut Context<Self>) -> Column {
-        let folder = cx.new(|cx| Folder::new(path.to_owned(), self.show, self.known.clone(), cx));
+    /// Reads a folder and goes along with it from then on.
+    fn read(&self, path: &Path, cx: &mut Context<Self>) -> (Entity<Folder>, Subscription) {
+        let folder = cx.new(|cx| Folder::new(path.to_owned(), self.content_filter, self.known.clone(), cx));
         let changes = cx.subscribe(&folder, |tree, folder, Changed(renamed), cx| {
             if tree.open.folder.as_ref().is_some_and(|(open, _)| *open == folder) {
                 tree.follow(renamed, cx);
@@ -281,7 +289,12 @@ impl Tree {
             }
             cx.notify();
         });
-        Column { path: path.to_owned(), folder: Some((folder, changes)), rows: Rows::new(wanted), scrolled: 0 }
+        (folder, changes)
+    }
+
+    /// A column with the items of a folder.
+    fn column(&self, path: &Path, wanted: Option<Arc<Item>>, cx: &mut Context<Self>) -> Column {
+        Column { path: path.to_owned(), folder: Some(self.read(path, cx)), rows: Rows::new(wanted), scrolled: 0 }
     }
 
     fn column_above(&self, path: &Path, cx: &mut Context<Self>) -> Column {
@@ -304,11 +317,24 @@ impl Tree {
         cx.notify();
     }
 
-    pub fn go_home(&mut self, cx: &mut Context<Self>) {
-        if let Some(home) = self.places.home.clone().filter(|home| *home != self.open.path) {
+    /// Opens the folder to go to that comes after the open one, or the first one.
+    pub fn go_to_next(&mut self, cx: &mut Context<Self>) {
+        let open = self.goto_path.iter().position(|path| *path == self.open.path);
+        let mut after = self.goto_path.iter().cycle().skip(open.map_or(0, |open| open + 1)).take(self.goto_path.len());
+        if let Some(path) = after.find(|path| **path != self.open.path).cloned() {
             self.leave(cx);
-            let wanted = self.last.get(&home).cloned();
-            self.go_to(home, wanted, cx);
+            let wanted = self.last.get(&path).cloned();
+            self.go_to(path, wanted, cx);
+        }
+    }
+
+    /// Shows other items of the same folders.
+    pub fn set_content_filter(&mut self, filter: ContentFilter, cx: &mut Context<Self>) {
+        self.content_filter = filter;
+        if self.open.folder.is_some() {
+            self.open.rows.start_anew();
+            self.open.folder = Some(self.read(&self.open.path, cx));
+            self.parent = self.column_above(&self.open.path, cx);
         }
     }
 
@@ -407,7 +433,7 @@ impl Tree {
 
     /// Tells whether the item is in the trash now.
     fn throw_away(&mut self, name: OsString, cx: &mut Context<Self>) -> bool {
-        let thrown = self.places.throw_away(&self.open.path.join(&name));
+        let thrown = self.trash.throw_away(&self.open.path.join(&name));
         match &thrown {
             Ok(()) => self.change_item(name, None, cx),
             Err(error) => self.fail(error),

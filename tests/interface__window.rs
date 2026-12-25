@@ -2,7 +2,6 @@ use crate::{app::*, support::*};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::MouseButton::{Left, Middle, Right};
 use pdplay::{
-    config::Config,
     launch::{Launch, Listener},
     panel::Mode,
     terminal,
@@ -274,7 +273,7 @@ fn i__window_answers_while_file_opens() {
     app.drop_at_once(MIDDLE, &[media(SILENT)]);
     gate.let_in(SILENT);
     app.settle();
-    assert_eq!((app.file(), app.volume()), (SILENT.to_owned(), 105.0));
+    assert_eq!((app.file(), app.volume()), (SILENT.to_owned(), 102.0));
     for late in [IMAGE, AUDIO] {
         gate.let_in(late);
         thread::sleep(Duration::from_millis(50));
@@ -429,7 +428,7 @@ fn i__next_file_finds_everything_as_it_was() {
         app.select(name);
         app.key("enter");
     }
-    let config = r##"{ "treeShow": "all" }, { "backgrounds": ["chess-light", "FFFFFF", "123456"] }"##;
+    let config = r##"{ "panelModeCycle": ["hover", "always"] }, { "treeContentFilter": ["all"] }, { "background": ["chessLight", "FFFFFF", "123456"] }"##;
     let ways: [(fn(&mut App, &str), &[Option<&str>]); 3] = [
         (by_drop, &[None, Some("missing.mp4"), Some(IMAGE), Some(SILENT)]),
         (by_second_launch, &[None, Some("missing.mp4"), Some(IMAGE), Some(SILENT)]),
@@ -442,7 +441,7 @@ fn i__next_file_finds_everything_as_it_was() {
             for name in between.into_iter().chain([VIDEO]) {
                 replace(&mut app, name);
             }
-            assert_eq!((app.volume(), app.speed()), (90.0, 1.25), "{between:?}");
+            assert_eq!((app.volume(), app.speed()), (96.0, 1.25), "{between:?}");
             assert!(app.player(|player| player.settings().repeats && !player.settings().is_muted), "{between:?}");
             assert_eq!(app.read(|player, cx| player.panel().read(cx).mode()), Mode::Always);
             assert!(app.read(|player, _| player.strip().is_some()));
@@ -456,7 +455,7 @@ fn i__next_file_finds_everything_as_it_was() {
                 replace(&mut app, name);
             }
             assert!(app.settings().is_muted, "{between:?}");
-            assert_eq!((app.volume(), app.loudness(0.4)), (90.0, 0.0));
+            assert_eq!((app.volume(), app.loudness(0.4)), (96.0, 0.0));
         }
     }
     let mut app = App::open_with(AUDIO, behaviour(config));
@@ -488,7 +487,7 @@ fn i__topmost_gets_the_mouse() {
         assert_eq!(app.shot().is_same(&before, top.clone()), is_same);
         is_same
     };
-    for config in [always(), Config::parse("{}").unwrap()] {
+    for config in [always(), hover()] {
         let mut app = App::open_with(VIDEO, config);
         app.key("space");
         assert!(is_same_after(&mut app, (640.0, 705.0)));
@@ -623,7 +622,7 @@ fn i__cursor_hides_1_second_after_moving() {
     app.key("tab");
     check(&mut app, (640.0, 300.0));
 
-    let mut app = App::open_with(VIDEO, Config::parse("{}").unwrap());
+    let mut app = App::open_with(VIDEO, hover());
     check(&mut app, (640.0, 700.0));
     app.wait(1.0);
     assert!(app.read(|player, cx| player.panel().read(cx).is_visible()));
@@ -672,7 +671,7 @@ fn i__window_is_drawn_only_when_it_changes() {
         let (name, draws) = (app.read(|player, _| player.path().cloned()), app.draws(second));
         assert_eq!(draws, 0, "{name:?}");
     }
-    let draws = App::open_with(VIDEO, behaviour("")).draws(second);
+    let draws = App::open_with(VIDEO, hover()).draws(second);
     assert!((24..=26).contains(&draws), "{draws}");
     let draws = App::open("audio_of_90_seconds.opus").draws(second);
     assert!((14..=30).contains(&draws), "{draws}");

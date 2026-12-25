@@ -19,5 +19,5 @@ A theme has a name and all of these colors. `dark` and `light` are there by defa
 | Criteria | Test | Status |
 |----------|------|--------|
 | Every part of the interface has the colors of the current theme and no other ones; the boxes have black shadows | tests/interface__theme.rs i__every_part_has_color_of_theme - compares every pixel of 16 screens in two themes | OK |
-| The player starts with `defaultTheme`, `all.themeCycle` switches to the next theme of `themes`, after the last one to the first | tests/interface__theme.rs i__theme_cycle_goes_through_themes - starts with each theme and goes around twice | OK |
+| The player starts with the first theme of `theme`, `all.themeCycle` switches to the next one, after the last one to the first | tests/interface__theme.rs i__theme_cycle_goes_through_themes - goes around twice | OK |
 | A list of themes in the config takes the place of the default one | tests/interface__theme.rs i__theme_cycle_goes_through_themes - three themes of its own | OK |
