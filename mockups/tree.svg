@@ -1,0 +1,289 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <title>pdplay: file tree</title>
+  <!--
+    1 unit = 1 logical pixel.
+    The window can have any size, 1280x720 is an example. Order of the layers: the picture, the panel, the box.
+    The box is 800x488, always centered in the window. Everything that floats over the picture has corners of 3, a frame of 1 in the color fill, and black shadows at 55%:
+    12 below and blurred by 24, and 2 below and blurred by 2.5.
+    Left column 272: the parent folder, on background, the open folder in it is raised. Right column 526: the open folder.
+    Rows of 32 from 20 on: 14 in the left column, 13 in the right one. Row: 23 (left: 32), icon 20, 8, name.
+    The selected item is on the color text, the one under the cursor is raised, the open file has a red mark of 4 at its left edge.
+    A name that does not fit is cut in the middle with an ellipsis. A column with more items scrolls, a cut edge fades out over 32.
+    Text: SF Mono 15, the selected item in Semibold.
+    Filter: below the rows of the right column, 51 high, on background, under a line. Without a filter it is dimmed and says
+    "filter". The caret, 2x18, is there only while the keys type into it.
+    The colors are those of the theme dark, by their names in the config: background #111213, surface #1c1e20, raised #2b2f32,
+    line #3b3f42, fill #4a5055, dim #7f878c, text #dfe3e5, accent #e2503c.
+  -->
+  <style>.line{fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}.heavy{stroke-width:3}
+.shape{fill:currentColor;stroke:currentColor;stroke-width:2;stroke-linejoin:round}.tip{fill:currentColor;stroke:currentColor;stroke-width:1;stroke-linejoin:round}</style>
+  <defs>
+    <symbol id="pause" viewBox="0 0 20 20"><path class="shape" d="M4.5 3.5H7V16.5H4.5ZM13 3.5H15.5V16.5H13Z"/></symbol>
+    <symbol id="previous" viewBox="0 0 20 20"><path class="shape" d="M13.95 4.5V15.5L5.55 10Z"/></symbol>
+    <symbol id="next" viewBox="0 0 20 20"><path class="shape" d="M6.05 4.5L14.45 10L6.05 15.5Z"/></symbol>
+    <symbol id="repeat" viewBox="0 0 20 20"><path class="line" d="M3 9.25V8.75A3.5 3.5 0 0 1 6.5 5.25H12.5M17 10.75V11.25A3.5 3.5 0 0 1 13.5 14.75H7.5"/><path class="tip" d="M12.75 2L17.25 5.25L12.75 8.5ZM7.25 11.5L2.75 14.75L7.25 18Z"/></symbol>
+    <symbol id="volume" viewBox="0 0 20 20"><path class="shape" d="M2.75 7.75H5.25L9 4.25V15.75L5.25 12.25H2.75Z"/><path class="line" d="M12.5 7.25a3.9 3.9 0 0 1 0 5.5M15.1 4.75a7.4 7.4 0 0 1 0 10.5"/></symbol>
+    <symbol id="speed" viewBox="0 0 20 20"><path class="line heavy" d="M3.75 4.25L9 10L3.75 15.75M11 4.25L16.25 10L11 15.75"/></symbol>
+    <symbol id="folder" viewBox="0 0 20 20"><path class="shape" d="M3.5 5H8L10 7H16.5V15H3.5Z"/></symbol>
+    <symbol id="file" viewBox="0 0 20 20"><path class="shape" d="M5.5 3.5H11L14.5 7V16.5H5.5Z"/></symbol>
+    <symbol id="filter" viewBox="0 0 20 20"><path class="line" d="M14 9A5 5 0 1 1 4 9A5 5 0 1 1 14 9M12.75 12.75L16.25 16.25"/></symbol>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c7484" stop-opacity="1"/><stop offset="0.6" stop-color="#a9b3b0" stop-opacity="1"/><stop offset="1" stop-color="#d8cdb8" stop-opacity="1"/></linearGradient>
+    <filter id="b2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+    <filter id="b24" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="24"/></filter>
+    </defs>
+<g id="picture" transform="translate(0 0)">
+<rect width="1280" height="720" fill="url(#sky)"/>
+<circle cx="905" cy="250" r="46" fill="#efe4cd"/>
+
+<path d="M0 392L150 318L262 356L420 262L560 340L700 296L880 372L1040 306L1280 380V720H0Z" fill="#7c8f92"/>
+
+<path d="M0 470L190 400L380 452L600 372L820 462L1010 408L1280 476V720H0Z" fill="#54686c"/>
+
+<path d="M0 560L240 486L500 560L760 498L1030 572L1280 520V720H0Z" fill="#33444a"/>
+<path d="M0 650L300 590L640 660L960 602L1280 662V720H0Z" fill="#1d292e"/></g>
+<g id="panel" transform="translate(0 668)">
+<rect x="0" y="0" width="1280" height="52" rx="0" fill="#1c1e20" />
+<rect x="0" y="0" width="1280" height="12" rx="0" fill="#111213" />
+<rect x="0" y="0" width="460.79999999999995" height="12" rx="0" fill="#4a5055" />
+<rect x="10" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="20" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="30" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="40" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="51" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="61" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="71" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="81" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="92" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="102" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="112" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="122" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="133" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="143" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="153" y="3" width="1" height="9" rx="0" fill="#dfe3e5" />
+<rect x="163" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="174" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="184" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="194" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="204" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="215" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="225" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="235" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="245" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="256" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="266" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="276" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="286" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="296" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="307" y="3" width="1" height="9" rx="0" fill="#dfe3e5" />
+<rect x="317" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="327" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="337" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="348" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="358" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="368" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="378" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="389" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="399" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="409" y="7" width="1" height="5" rx="0" fill="#7f878c" />
+<rect x="419" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="430" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="440" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="450" y="9" width="1" height="3" rx="0" fill="#7f878c" />
+<rect x="460" y="3" width="1" height="9" rx="0" fill="#dfe3e5" />
+<rect x="471" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="481" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="491" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="501" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="512" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="522" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="532" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="542" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="552" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="563" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="573" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="583" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="593" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="604" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="614" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="624" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="634" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="645" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="655" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="665" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="675" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="686" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="696" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="706" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="716" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="727" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="737" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="747" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="757" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="768" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="778" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="788" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="798" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="808" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="819" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="829" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="839" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="849" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="860" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="870" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="880" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="890" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="901" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="911" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="921" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="931" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="942" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="952" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="962" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="972" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="983" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="993" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1003" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1013" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1024" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="1034" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1044" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1054" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1064" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1075" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="1085" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1095" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1105" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1116" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1126" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="1136" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1146" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1157" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1167" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1177" y="7" width="1" height="5" rx="0" fill="#4a5055" />
+<rect x="1187" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1198" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1208" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1218" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1228" y="3" width="1" height="9" rx="0" fill="#7f878c" />
+<rect x="1239" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1249" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1259" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="1269" y="9" width="1" height="3" rx="0" fill="#4a5055" />
+<rect x="0" y="0" width="1280" height="1" rx="0" fill="#3b3f42" />
+<rect x="0" y="12" width="1280" height="1" rx="0" fill="#3b3f42" />
+<rect x="459.79999999999995" y="0" width="2" height="13" rx="0" fill="#e2503c" />
+<path d="M454.79999999999995 0H466.79999999999995V4L460.79999999999995 10L454.79999999999995 4Z" fill="#e2503c"/>
+<g color="#dfe3e5" >
+<use href="#pause" x="10" y="22" width="20" height="20"/></g>
+<rect x="40" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<g color="#dfe3e5" >
+<use href="#previous" x="50" y="22" width="20" height="20"/></g>
+<rect x="80" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<g color="#dfe3e5" >
+<use href="#next" x="90" y="22" width="20" height="20"/></g>
+<rect x="120" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<g color="#7f878c" >
+<use href="#repeat" x="130" y="22" width="20" height="20"/></g>
+<rect x="160" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<text x="176" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="start" >0:45:00</text>
+<text x="245.2" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="400" fill="#7f878c" text-anchor="start" >2:05:00</text>
+<text x="1268" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >x1.00</text>
+<rect x="1090" y="26" width="120" height="13" rx="0" fill="#111213" />
+<rect x="1090" y="26" width="40" height="13" rx="0" fill="#4a5055" />
+<rect x="1129" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<g color="#7f878c" >
+<use href="#speed" x="1058" y="22" width="20" height="20"/></g>
+<rect x="1046" y="13" width="1" height="39" rx="0" fill="#3b3f42" />
+<text x="1038" y="37" font-family="SFMonoNFPNL" font-size="14" font-weight="600" fill="#dfe3e5" text-anchor="end" >100</text>
+<rect x="876" y="26" width="120" height="13" rx="0" fill="#111213" />
+<rect x="876" y="26" width="48" height="13" rx="0" fill="#4a5055" />
+<rect x="923" y="24" width="2" height="17" rx="0" fill="#dfe3e5" />
+<g color="#7f878c" >
+<use href="#volume" x="844" y="22" width="20" height="20"/></g>
+<rect x="832" y="13" width="1" height="39" rx="0" fill="#3b3f42" /></g>
+<g id="tree" transform="translate(240 116)">
+<rect x="0" y="12" width="800" height="488" rx="4" fill="#000" fill-opacity=".55" filter="url(#b24)"/>
+<rect x="0" y="2" width="800" height="488" rx="4" fill="#000" fill-opacity=".55" filter="url(#b2)"/>
+<rect x="0" y="0" width="800" height="488" rx="3" fill="#1c1e20" />
+<rect x="1" y="1" width="271" height="486" rx="0" fill="#111213" />
+<rect x="272" y="0" width="1" height="488" rx="0" fill="#3b3f42" />
+<rect x="1" y="212" width="271" height="32" rx="0" fill="#2b2f32" />
+<g color="#4a5055" >
+<use href="#folder" x="32" y="26" width="20" height="20"/></g>
+<text x="60" y="41.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >Desktop</text>
+<g color="#4a5055" >
+<use href="#folder" x="32" y="58" width="20" height="20"/></g>
+<text x="60" y="73.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >Documents</text>
+<g color="#4a5055" >
+<use href="#folder" x="32" y="90" width="20" height="20"/></g>
+<text x="60" y="105.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >Downloads</text>
+<g color="#4a5055" >
+<use href="#folder" x="32" y="122" width="20" height="20"/></g>
+<text x="60" y="137.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >Music</text>
+<g color="#4a5055" >
+<use href="#folder" x="32" y="154" width="20" height="20"/></g>
+<text x="60" y="169.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >Pictures</text>
+<g color="#4a5055" >
+<use href="#folder" x="32" y="186" width="20" height="20"/></g>
+<text x="60" y="201.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >Projects</text>
+<g color="#dfe3e5" >
+<use href="#folder" x="32" y="218" width="20" height="20"/></g>
+<text x="60" y="233.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >Videos</text>
+<g color="#4a5055" >
+<use href="#file" x="32" y="250" width="20" height="20"/></g>
+<text x="60" y="265.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >screen-rec…12-20.mp4</text>
+<rect x="273" y="52" width="526" height="32" rx="0" fill="#1c1e20" />
+<rect x="273" y="116" width="526" height="32" rx="0" fill="#1c1e20" />
+<rect x="273" y="180" width="526" height="32" rx="0" fill="#1c1e20" />
+<rect x="273" y="244" width="526" height="32" rx="0" fill="#1c1e20" />
+<rect x="273" y="308" width="526" height="32" rx="0" fill="#1c1e20" />
+<rect x="273" y="372" width="526" height="32" rx="0" fill="#1c1e20" />
+<g color="#dfe3e5" >
+<use href="#folder" x="296" y="26" width="20" height="20"/></g>
+<text x="324" y="41.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >Family</text>
+<g color="#dfe3e5" >
+<use href="#folder" x="296" y="58" width="20" height="20"/></g>
+<text x="324" y="73.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >Lectures</text>
+<g color="#dfe3e5" >
+<use href="#folder" x="296" y="90" width="20" height="20"/></g>
+<text x="324" y="105.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >Screencasts</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="122" width="20" height="20"/></g>
+<text x="324" y="137.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >2026-08-14 Sunset over …second take, graded.mov</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="154" width="20" height="20"/></g>
+<text x="324" y="169.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >birthday.mkv</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="186" width="20" height="20"/></g>
+<text x="324" y="201.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >concert-live.flac</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="218" width="20" height="20"/></g>
+<text x="324" y="233.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >drone-river.mp4</text>
+<rect x="273" y="212" width="4" height="32" rx="0" fill="#e2503c" />
+<g color="#4a5055" >
+<use href="#file" x="296" y="250" width="20" height="20"/></g>
+<text x="324" y="265.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >IMG_2041.mp4</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="282" width="20" height="20"/></g>
+<text x="324" y="297.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >IMG_2042.mp4</text>
+<rect x="273" y="308" width="526" height="32" rx="0" fill="#dfe3e5" />
+<g color="#111213" >
+<use href="#file" x="296" y="314" width="20" height="20"/></g>
+<text x="324" y="329.3" font-family="SFMonoNFPNL" font-size="15" font-weight="600" fill="#111213" text-anchor="start" >IMG_2043.mp4</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="346" width="20" height="20"/></g>
+<text x="324" y="361.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >IMG_2044.jpg</text>
+<rect x="273" y="372" width="526" height="32" rx="0" fill="#2b2f32" />
+<g color="#4a5055" >
+<use href="#file" x="296" y="378" width="20" height="20"/></g>
+<text x="324" y="393.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >interview.webm</text>
+<g color="#4a5055" >
+<use href="#file" x="296" y="410" width="20" height="20"/></g>
+<text x="324" y="425.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#dfe3e5" text-anchor="start" >loop.gif</text>
+<rect x="273" y="436" width="526" height="51" rx="0" fill="#111213" />
+<rect x="273" y="436" width="527" height="1" rx="0" fill="#3b3f42" />
+<g color="#7f878c" >
+<use href="#filter" x="296" y="452" width="20" height="20"/></g>
+<text x="324" y="467.3" font-family="SFMonoNFPNL" font-size="15" font-weight="400" fill="#7f878c" text-anchor="start" >filter</text>
+<rect x="0.5" y="0.5" width="799" height="487" rx="2.5" fill="none" stroke="#4a5055" stroke-opacity="1"/></g>
+</svg>

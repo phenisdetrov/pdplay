@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <title>pdplay: file failed to open</title>
+  <!--
+    1 unit = 1 logical pixel.
+    The window can have any size, 1280x720 is an example.
+    Everything lies in one frame 672x328, always centered in the window, with at least 32 around it. There is no box and no panel.
+    In a window smaller than 736x392 the frame and the 32 around it are scaled down, with the same proportions.
+    Left column 312: the message and the face, both 120 high, on the top edge of the frame.
+    Right column: the drop field, a square of 328 on background in a frame of 1, 32 after the left one. Its corners are those of a
+    viewfinder: 28 long, 2 wide, 15 from the edges.
+    Under the message: the log, a table on background as wide as the left column, 176 high, with lines of 1 around it and between
+    its cells. Rows 36, the row of the error 104. Names at 12, a line at 64, values from 76 up to 12 before the right edge.
+    wd is the directory pdplay was started in, path is the path as it was given,
+    either one is cut in the middle with "…" when it does not fit before the copy icon or the edge,
+    error is the function that failed and everything it returned. It wraps and scrolls down inside its row,
+    a cut edge fades out over 32.
+    The copy icon is 15x15, 11 from the line above, the line below and the right edge. It copies the whole log as plain text,
+    including what is scrolled out of view or cut. After copying, a check mark takes its place for 1.5 seconds.
+    Message: SF Pro Bold 70.93, drawn as outlines.
+    Drop field: SF Pro Medium 24, the second line SF Pro 18. Log: SF Mono 13, line height 20.
+    The colors are those of the theme dark, by their names in the config: background #111213, surface #1c1e20, raised #2b2f32,
+    line #3b3f42, fill #4a5055, dim #7f878c, text #dfe3e5, accent #e2503c.
+  -->
+  <style></style>
+  <defs>
+    <linearGradient id="errcutg" x2="0" y2="1"><stop offset="0.6893" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+    <mask id="errcut" maskUnits="userSpaceOnUse" x="368" y="421" width="248" height="103"><rect x="368" y="421" width="248" height="103" fill="url(#errcutg)"/></mask>
+    </defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#1c1e20" />
+<path transform="translate(304 196)" d="M23.74 50.86C35.83 50.86 44.59 43.27 45.56 32.65L45.59 32.26L35.41 32.26L35.34 32.61C33.99 38.54 29.76 42 23.74 42C15.74 42 10.61 35.49 10.61 24.96L10.61 24.93C10.61 14.46 15.74 8.03 23.74 8.03C29.98 8.03 34.06 11.62 35.24 17.14L35.38 17.73L45.56 17.73L45.53 17.41C44.55 6.81 35.86 -0.84 23.74 -0.84C9.16 -0.84 -0.05 8.86 -0.05 24.96L-0.05 25C-0.05 41.1 9.12 50.86 23.74 50.86ZM47.26 50L58.24 50L62.01 37.88L79.67 37.88L83.45 50L94.43 50L77.01 0.03L64.71 0.03ZM70.74 9.72L70.95 9.72L77.25 30.05L64.44 30.05ZM97.96 50L108.39 50L108.39 17.27L108.6 17.27L131.25 50L140.33 50L140.33 0.03L129.9 0.03L129.9 32.51L129.69 32.51L107.11 0.03L97.96 0.03ZM145.41 19.18L152.41 19.18L157.46 0.03L147.91 0.03ZM174.48 50L184.94 50L184.94 8.65L199.41 8.65L199.41 0.03L160.04 0.03L160.04 8.65L174.48 8.65Z" fill="#dfe3e5"/>
+<path transform="translate(304 196)" d="M24.05 120.86C38.91 120.86 48.15 110.92 48.15 95.04L48.15 94.96C48.15 79.1 38.88 69.16 24.05 69.16C9.26 69.16 -0.05 79.06 -0.05 94.96L-0.05 95.04C-0.05 110.92 9.19 120.86 24.05 120.86ZM24.05 112C15.84 112 10.61 105.49 10.61 95.04L10.61 94.96C10.61 84.5 15.88 78.03 24.05 78.03C32.26 78.03 37.49 84.54 37.49 94.96L37.49 95.04C37.49 105.39 32.36 112 24.05 112ZM53.29 120L63.75 120L63.75 104.24L73.38 104.24C83.9 104.24 90.92 97.45 90.92 87.17L90.92 87.1C90.92 76.81 83.9 70.03 73.38 70.03L53.29 70.03ZM70.81 78.3C76.8 78.3 80.34 81.45 80.34 87.14L80.34 87.2C80.34 92.89 76.8 96.08 70.81 96.08L63.75 96.08L63.75 78.3ZM95.5 120L128.61 120L128.61 111.38L105.96 111.38L105.96 98.8L127.34 98.8L127.34 90.64L105.96 90.64L105.96 78.65L128.61 78.65L128.61 70.03L95.5 70.03ZM134.57 120L145 120L145 87.27L145.21 87.27L167.86 120L176.94 120L176.94 70.03L166.51 70.03L166.51 102.51L166.3 102.51L143.72 70.03L134.57 70.03ZM186.36 103.2L195.09 103.2L195.91 70.03L185.52 70.03ZM190.73 120.41C193.88 120.41 196.36 118.03 196.36 114.98C196.36 111.93 193.88 109.54 190.73 109.54C187.56 109.54 185.07 111.93 185.07 114.98C185.07 118.03 187.56 120.41 190.73 120.41Z" fill="#dfe3e5"/>
+<svg x="546" y="196" width="70" height="120">
+<g fill="#dfe3e5">
+<circle cx="7.5" cy="40" r="7.5"/>
+<circle cx="7.5" cy="80" r="7.5"/></g>
+<path d="M82.38 -17.5A93.25 93.25 0 0 0 82.38 137.5" fill="none" stroke="#dfe3e5" stroke-width="11.25"/></svg>
+<rect x="304" y="348" width="312" height="176" rx="0" fill="#111213" />
+<rect x="304" y="348" width="64" height="176" rx="0" fill="#111213" />
+<rect x="304" y="384" width="312" height="1" rx="0" fill="#3b3f42" />
+<rect x="304" y="420" width="312" height="1" rx="0" fill="#3b3f42" />
+<rect x="368" y="348" width="1" height="176" rx="0" fill="#3b3f42" />
+<text x="316" y="370.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >wd</text>
+<text x="380" y="370.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >/home/user</text>
+<text x="316" y="406.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >path</text>
+<text x="380" y="406.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >Videos/IMG_2043.mp4</text>
+<text x="316" y="442.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >error</text>
+<g mask="url(#errcut)">
+<text x="380" y="442.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >avformat_open_input:</text>
+<text x="380" y="462.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >Invalid data found when</text>
+<text x="380" y="482.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >processing input</text>
+<text x="380" y="502.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >[mov,mp4,m4a,3gp,3g2,mj2]</text>
+<text x="380" y="522.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >moov atom not found</text></g>
+<path transform="translate(590 359)" fill="none" stroke="#7f878c" stroke-width="1.5" stroke-linejoin="round" d="M4.75 4.75V0.75H14.25V10.25H10.25M0.75 4.75H10.25V14.25H0.75Z"/>
+<rect x="304.5" y="348.5" width="311" height="175" fill="none" stroke="#3b3f42"/>
+<rect x="648" y="196" width="328" height="328" rx="0" fill="#111213" />
+<rect x="648.5" y="196.5" width="327" height="327" fill="none" stroke="#3b3f42"/>
+<path transform="translate(648 196)" d="M16 44V16H44M284 16H312V44M312 284V312H284M44 312H16V284" fill="none" stroke="#dfe3e5" stroke-width="2"/>
+<text x="812" y="356" font-family="SFProNFPNL" font-size="24" font-weight="500" fill="#dfe3e5" text-anchor="middle" >Drop another file here</text>
+<text x="812" y="386" font-family="SFProNFPNL" font-size="18" font-weight="400" fill="#7f878c" text-anchor="middle" >or press Tab</text>
+</svg>

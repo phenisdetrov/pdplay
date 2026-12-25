@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <title>pdplay: no file</title>
+  <!--
+    1 unit = 1 logical pixel.
+    The window can have any size, 1280x720 is an example.
+    Everything lies in one frame 712x328, always centered in the window, with at least 32 around it. There is no box and no panel.
+    In a window smaller than 776x392 the frame and the 32 around it are scaled down, with the same proportions.
+    Left column 352: the message and the face, both 120 high, on the top edge of the frame.
+    Right column: the drop field, a square of 328 on background in a frame of 1, 32 after the left one. Its corners are those of a
+    viewfinder: 28 long, 2 wide, 15 from the edges.
+    Under the message: the log, a table on background as wide as the left column, 176 high, with lines of 1 around it and between
+    its cells. Rows 36, the row of the error 104. Names at 12, a line at 64, values from 76 up to 12 before the right edge.
+    wd is the directory pdplay was started in, path is the path as it was given,
+    either one is cut in the middle with "…" when it does not fit before the copy icon or the edge,
+    error is the function that failed and everything it returned. It wraps and scrolls down inside its row,
+    a cut edge fades out over 32.
+    The copy icon is 15x15, 11 from the line above, the line below and the right edge. It copies the whole log as plain text,
+    including what is scrolled out of view or cut. After copying, a check mark takes its place for 1.5 seconds.
+    Message: SF Pro Bold 70.93, drawn as outlines.
+    Drop field: SF Pro Medium 24, the second line SF Pro 18. Log: SF Mono 13, line height 20.
+    The colors are those of the theme dark, by their names in the config: background #111213, surface #1c1e20, raised #2b2f32,
+    line #3b3f42, fill #4a5055, dim #7f878c, text #dfe3e5, accent #e2503c.
+  -->
+  <style></style>
+  <defs>
+    </defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#1c1e20" />
+<path transform="translate(284 196)" d="M13.16 50L23.38 50L32.59 16.51L32.79 16.51L41.97 50L52.19 50L65.45 0.03L54.61 0.03L46.68 35.84L46.48 35.84L37.26 0.03L28.08 0.03L18.88 35.84L18.66 35.84L10.76 0.03L-0.07 0.03ZM69.47 50L102.58 50L102.58 41.38L79.92 41.38L79.92 28.8L101.3 28.8L101.3 20.64L79.92 20.64L79.92 8.65L102.58 8.65L102.58 0.03L69.47 0.03ZM106.91 19.18L113.91 19.18L118.96 0.03L109.41 0.03ZM124.03 50L134.49 50L134.49 31.89L142.86 31.89L152.19 50L164.03 50L153.5 30.33C159.04 28.15 162.54 22.68 162.54 16.1L162.54 16.02C162.54 5.99 155.89 0.03 144.67 0.03L124.03 0.03ZM134.49 23.96L134.49 8.2L143.39 8.2C148.55 8.2 151.84 11.25 151.84 16.02L151.84 16.1C151.84 21.01 148.72 23.96 143.52 23.96ZM167.84 50L200.95 50L200.95 41.38L178.3 41.38L178.3 28.8L199.66 28.8L199.66 20.64L178.3 20.64L178.3 8.65L200.95 8.65L200.95 0.03L167.84 0.03Z" fill="#dfe3e5"/>
+<path transform="translate(284 196)" d="M-0.07 120L33.04 120L33.04 111.38L10.39 111.38L10.39 98.8L31.76 98.8L31.76 90.64L10.39 90.64L10.39 78.65L33.04 78.65L33.04 70.03L-0.07 70.03ZM39 120L48.31 120L48.31 86.2L48.59 86.2L62.1 120L68.67 120L82.15 86.2L82.46 86.2L82.46 120L91.78 120L91.78 70.03L79.69 70.03L65.5 105.94L65.29 105.94L51.09 70.03L39 70.03ZM98.5 120L108.96 120L108.96 104.24L118.59 104.24C129.11 104.24 136.15 97.45 136.15 87.17L136.15 87.1C136.15 76.81 129.11 70.03 118.59 70.03L98.5 70.03ZM116.02 78.3C122.01 78.3 125.55 81.45 125.55 87.14L125.55 87.2C125.55 92.89 122.01 96.08 116.02 96.08L108.96 96.08L108.96 78.3ZM152.68 120L163.12 120L163.12 78.65L177.6 78.65L177.6 70.03L138.22 70.03L138.22 78.65L152.68 78.65ZM196 120L206.46 120L206.46 101.34L223.88 70.03L212.56 70.03L201.38 91.36L201.12 91.36L189.91 70.03L178.61 70.03L196 101.34ZM230.09 103.2L238.81 103.2L239.64 70.03L229.25 70.03ZM234.45 120.41C237.6 120.41 240.09 118.03 240.09 114.98C240.09 111.93 237.6 109.54 234.45 109.54C231.3 109.54 228.8 111.93 228.8 114.98C228.8 118.03 231.3 120.41 234.45 120.41Z" fill="#dfe3e5"/>
+<svg x="566" y="196" width="70" height="120">
+<g fill="#dfe3e5">
+<circle cx="7.5" cy="40" r="7.5"/>
+<circle cx="7.5" cy="80" r="7.5"/></g>
+<path d="M82.38 -17.5A93.25 93.25 0 0 0 82.38 137.5" fill="none" stroke="#dfe3e5" stroke-width="11.25"/></svg>
+<rect x="284" y="348" width="352" height="176" rx="0" fill="#111213" />
+<rect x="284" y="348" width="64" height="176" rx="0" fill="#111213" />
+<rect x="284" y="384" width="352" height="1" rx="0" fill="#3b3f42" />
+<rect x="284" y="420" width="352" height="1" rx="0" fill="#3b3f42" />
+<rect x="348" y="348" width="1" height="176" rx="0" fill="#3b3f42" />
+<text x="296" y="370.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >wd</text>
+<text x="360" y="370.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >/home/user</text>
+<text x="296" y="406.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >path</text>
+<text x="360" y="406.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >none</text>
+<text x="296" y="442.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#7f878c" text-anchor="start" >error</text>
+<text x="360" y="442.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >no file given</text>
+<text x="360" y="462.5" font-family="SFMonoNFPNL" font-size="13" font-weight="400" fill="#dfe3e5" text-anchor="start" >usage: pdplay play PATH</text>
+<path transform="translate(610 359)" fill="none" stroke="#7f878c" stroke-width="1.5" stroke-linejoin="round" d="M4.75 4.75V0.75H14.25V10.25H10.25M0.75 4.75H10.25V14.25H0.75Z"/>
+<rect x="284.5" y="348.5" width="351" height="175" fill="none" stroke="#3b3f42"/>
+<rect x="668" y="196" width="328" height="328" rx="0" fill="#111213" />
+<rect x="668.5" y="196.5" width="327" height="327" fill="none" stroke="#3b3f42"/>
+<path transform="translate(668 196)" d="M16 44V16H44M284 16H312V44M312 284V312H284M44 312H16V284" fill="none" stroke="#dfe3e5" stroke-width="2"/>
+<text x="832" y="356" font-family="SFProNFPNL" font-size="24" font-weight="500" fill="#dfe3e5" text-anchor="middle" >Drop a file here</text>
+<text x="832" y="386" font-family="SFProNFPNL" font-size="18" font-weight="400" fill="#7f878c" text-anchor="middle" >or press Tab</text>
+</svg>

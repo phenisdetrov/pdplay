@@ -1,0 +1,113 @@
+diff --git a/gpui/src/app.rs b/gpui/src/app.rs
+index f1a55cb..edf1ceb 100644
+--- a/gpui/src/app.rs
++++ b/gpui/src/app.rs
+@@ -1513,6 +1513,11 @@ impl App {
+         self.platform.is_cursor_visible()
+     }
+ 
++    /// Hides the cursor until the mouse moves, as after a keyboard input.
++    pub fn hide_cursor_until_mouse_moves(&self) {
++        self.platform.hide_cursor_until_mouse_moves();
++    }
++
+     /// Returns whether non-essential animations (e.g. loading spinners) should
+     /// be rendered in a static state instead of animating.
+     pub fn reduce_motion(&self) -> bool {
+diff --git a/gpui/src/app/headless_app_context.rs b/gpui/src/app/headless_app_context.rs
+index 637319a..8e619b1 100644
+--- a/gpui/src/app/headless_app_context.rs
++++ b/gpui/src/app/headless_app_context.rs
+@@ -38,6 +38,7 @@ use std::{future::Future, rc::Rc, sync::Arc, time::Duration};
+ pub struct HeadlessAppContext {
+     /// The underlying app cell.
+     pub app: Rc<AppCell>,
++    platform: Rc<TestPlatform>,
+     /// The background executor for running async tasks.
+     pub background_executor: BackgroundExecutor,
+     /// The foreground executor for running tasks on the main thread.
+@@ -88,11 +89,12 @@ impl HeadlessAppContext {
+ 
+         let text_system = Arc::new(TextSystem::new(platform_text_system));
+         let http_client = http_client::FakeHttpClient::with_404_response();
+-        let app = App::new_app(platform, asset_source, http_client);
++        let app = App::new_app(platform.clone(), asset_source, http_client);
+         app.borrow_mut().mode = GpuiMode::test();
+ 
+         Self {
+             app,
++            platform,
+             background_executor,
+             foreground_executor,
+             dispatcher,
+@@ -100,6 +102,11 @@ impl HeadlessAppContext {
+         }
+     }
+ 
++    /// Shows a hidden cursor again, as platforms do before they report that the mouse has moved.
++    pub fn simulate_cursor_restoration(&self) {
++        self.platform.is_cursor_hidden.set(false);
++    }
++
+     /// Opens a window for headless rendering.
+     pub fn open_window<V: Render + 'static>(
+         &mut self,
+diff --git a/gpui/src/platform/test/platform.rs b/gpui/src/platform/test/platform.rs
+index 5bf1da7..ef4dc76 100644
+--- a/gpui/src/platform/test/platform.rs
++++ b/gpui/src/platform/test/platform.rs
+@@ -35,6 +35,7 @@ pub(crate) struct TestPlatform {
+     displays: RefCell<Vec<TestDisplay>>,
+     displays_changed_callback: RefCell<Option<Box<dyn FnMut()>>>,
+     active_cursor: Mutex<CursorStyle>,
++    pub(crate) is_cursor_hidden: Cell<bool>,
+     current_clipboard_item: Mutex<Option<ClipboardItem>>,
+     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+     current_primary_item: Mutex<Option<ClipboardItem>>,
+@@ -247,6 +248,7 @@ impl TestPlatform {
+             prompts: Default::default(),
+             screen_capture_sources: Default::default(),
+             active_cursor: Default::default(),
++            is_cursor_hidden: Cell::new(false),
+             displays: RefCell::new(vec![TestDisplay::new()]),
+             displays_changed_callback: Default::default(),
+             active_window: Default::default(),
+@@ -783,10 +785,12 @@ impl Platform for TestPlatform {
+         *self.active_cursor.lock() = style;
+     }
+ 
+-    fn hide_cursor_until_mouse_moves(&self) {}
++    fn hide_cursor_until_mouse_moves(&self) {
++        self.is_cursor_hidden.set(true);
++    }
+ 
+     fn is_cursor_visible(&self) -> bool {
+-        true
++        !self.is_cursor_hidden.get()
+     }
+ 
+     fn should_auto_hide_scrollbars(&self) -> bool {
+diff --git a/gpui_platform_linux/src/linux/wayland/client.rs b/gpui_platform_linux/src/linux/wayland/client.rs
+index da9cd54..5c578ac 100644
+--- a/gpui_platform_linux/src/linux/wayland/client.rs
++++ b/gpui_platform_linux/src/linux/wayland/client.rs
+@@ -2105,7 +2105,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
+                 state.enter_token.take();
+                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
+                 state.repeat.current_id += 1;
+-                state.restore_cursor_after_hide();
+ 
+                 if let Some(window) = keyboard_focused_window {
+                     if let Some(ref mut compose) = state.compose_state {
+diff --git a/gpui_platform_linux/src/linux/x11/client.rs b/gpui_platform_linux/src/linux/x11/client.rs
+index e940e39..b942270 100644
+--- a/gpui_platform_linux/src/linux/x11/client.rs
++++ b/gpui_platform_linux/src/linux/x11/client.rs
+@@ -1120,7 +1120,6 @@ impl X11Client {
+                     compose_state.reset();
+                 }
+                 state.pre_edit_text.take();
+-                state.restore_cursor_after_hide();
+                 drop(state);
+                 self.reset_ime();
+                 window.handle_ime_delete();

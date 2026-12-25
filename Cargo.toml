@@ -1,0 +1,61 @@
+[workspace]
+members = ["engine"]
+default-members = [".", "engine"]
+exclude = ["third_party"]
+resolver = "3"
+
+[package]
+name = "pdplay"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+async-io = "2"
+futures = "0.3"
+libc = "0.2"
+pdplay-engine = { path = "engine" }
+gpui = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
+gpui_platform_linux = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
+rustix = { version = "1", features = ["fs", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+xkbcommon = { version = "0.8", default-features = false }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false }
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["test-support"] }
+gpui_renderer_wgpu = "=0.3.0"
+
+[[test]]
+name = "interface"
+path = "tests/interface.rs"
+
+# GPUI with our own patches, each in its own file: third_party/gpui-video.patch (video frames in the
+# `surface` primitive on Linux, and a device that decodes them too), third_party/gpui-keys.patch (every
+# key as the system reports it), third_party/gpui-cursor.patch (hiding the cursor, on top of these two),
+# third_party/gpui-paths.patch (painting a path again without preparing it again, on top of those) and
+# third_party/gpui-opaque.patch (a window that is not made transparent first, on top of all).
+[patch.crates-io]
+gpui = { path = "third_party/gpui" }
+gpui_renderer_wgpu = { path = "third_party/gpui_renderer_wgpu" }
+gpui_platform_linux = { path = "third_party/gpui_platform_linux" }
+
+# The player takes less of the processor for it.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+# The tests look at every pixel of what they see.
+[profile.test]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev.package.pdplay-engine]
+opt-level = 2

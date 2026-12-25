@@ -1,0 +1,155 @@
+diff --git a/gpui/src/path_builder.rs b/gpui/src/path_builder.rs
+index 0e54d0b..75262f3 100644
+--- a/gpui/src/path_builder.rs
++++ b/gpui/src/path_builder.rs
+@@ -9,7 +9,7 @@ pub use lyon_path::math::Transform;
+ pub use lyon_path::{FillRule, LineCap, LineJoin};
+ 
+ use crate::{PathCurve, PathTiles, Pixels, Point, point, px};
+-use std::sync::Arc;
++use std::{rc::Rc, sync::Arc};
+ 
+ /// Style of the PathBuilder
+ pub enum PathStyle {
+@@ -409,6 +409,14 @@ impl Path {
+     }
+ }
+ 
++/// A [`Path`] that is binned already, to be painted many times in different places.
++/// Get one from [`Window::prepare_path`](crate::Window::prepare_path).
++#[derive(Clone, Debug)]
++pub struct PreparedPath {
++    pub(crate) tiles: Rc<PathTiles>,
++    pub(crate) even_odd: bool,
++}
++
+ /// A path's contours as monotone curves, collected by [`PathBuilder`].
+ #[derive(Default)]
+ pub(crate) struct Outline {
+diff --git a/gpui/src/scene.rs b/gpui/src/scene.rs
+index 8f28e7f..dc39828 100644
+--- a/gpui/src/scene.rs
++++ b/gpui/src/scene.rs
+@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
+ 
+ use crate::{
+     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
+-    NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size, TimedTransformation,
++    NativeViewId, Path, PathTiles, Pixels, Point, PreparedPath, Radians, ScaledPixels, Size, TimedTransformation,
+     bounds_tree::BoundsTree,
+ };
+ use smallvec::SmallVec;
+@@ -1258,6 +1258,8 @@ pub struct PaintedPath {
+     order: DrawOrder,
+     bounds: Bounds<ScaledPixels>,
+     tiles: Rc<PathTiles>,
++    /// From where the tiles were binned to where they are painted.
++    offset: Point<f32>,
+     paint: PathPaint,
+ }
+ 
+@@ -1284,6 +1286,30 @@ impl PaintedPath {
+             order: 0,
+             bounds: tiles.painted_bounds(),
+             tiles: Rc::new(tiles),
++            offset: Point::default(),
++            paint,
++        }
++    }
++
++    /// Fills `path`, moved by `offset`, with `color` within `content_mask`.
++    pub fn prepared(
++        path: &PreparedPath,
++        offset: Point<ScaledPixels>,
++        content_mask: ContentMask<ScaledPixels>,
++        color: Background,
++    ) -> Self {
++        let paint = PathPaint {
++            bounds: path.tiles.bounds() + offset,
++            content_mask,
++            color,
++            even_odd: path.even_odd.into(),
++            pad: 0,
++        };
++        Self {
++            order: 0,
++            bounds: path.tiles.painted_bounds() + offset,
++            tiles: path.tiles.clone(),
++            offset: offset.map(|offset| offset.0),
+             paint,
+         }
+     }
+@@ -1301,10 +1327,20 @@ impl PaintedPath {
+         let paint_index = paints.len() as u32;
+         let curve_start = curves.len() as u32;
+         paints.push(self.paint);
+-        curves.extend_from_slice(self.tiles.curves());
++        let offset = self.offset;
++        curves.extend(self.tiles.curves().iter().map(|curve| PathCurve {
++            p0: curve.p0 + offset,
++            p1: curve.p1 + offset,
++            ..*curve
++        }));
+         tiles.extend(self.tiles.tiles().iter().map(|tile| PathTile {
+             paint: paint_index,
+             curve_start: curve_start + tile.curve_start,
++            top_left: tile.top_left + offset,
++            bottom_right: tile.bottom_right + offset,
++            reference: tile.reference + offset,
++            curves_top_left: tile.curves_top_left + offset,
++            curves_bottom_right: tile.curves_bottom_right + offset,
+             ..*tile
+         }));
+     }
+diff --git a/gpui/src/window.rs b/gpui/src/window.rs
+index a6cd988..1fac7c8 100644
+--- a/gpui/src/window.rs
++++ b/gpui/src/window.rs
+@@ -16,7 +16,7 @@ use crate::{
+     KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex,
+     Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent,
+     MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
+-    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
++    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, PreparedPath, Priority,
+     PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
+     RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
+     SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation,
+@@ -5617,6 +5617,38 @@ impl Window {
+         ));
+     }
+ 
++    /// Do the work of painting `path` that does not depend on where it is painted. The result is for
++    /// the current scale factor of the window.
++    pub fn prepare_path(&self, path: &Path) -> PreparedPath {
++        PreparedPath {
++            tiles: Rc::new(path.bin(self.scale_factor())),
++            even_odd: path.even_odd(),
++        }
++    }
++
++    /// Paint `path`, moved by `offset`, into the scene for the next frame at the current z-index.
++    ///
++    /// This method should only be called as part of the paint phase of element drawing.
++    pub fn paint_prepared_path(
++        &mut self,
++        path: &PreparedPath,
++        offset: Point<Pixels>,
++        color: impl Into<Background>,
++    ) {
++        self.invalidator.debug_assert_paint();
++
++        let scale_factor = self.scale_factor();
++        let content_mask = self.content_mask().scale(scale_factor);
++        let opacity = self.element_opacity();
++        let color: Background = color.into();
++        self.next_frame.scene.insert_primitive(PaintedPath::prepared(
++            path,
++            offset.scale(scale_factor),
++            content_mask,
++            color.opacity(opacity),
++        ));
++    }
++
+     /// Paint an underline into the scene for the next frame at the current z-index.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <title>pdplay: backgrounds</title>
+  <!--
+    1 unit = 1 logical pixel. The background lies only under the picture, around it the window has the color background of the theme.
+    Left: chess-dark, #4a4a4a and #5c5c5c. Right: chess-light, #ffffff and #d0d0d0.
+    Squares of 12, counted from the top left corner of the picture, the same at any size of the picture.
+  -->
+  <pattern id="chess-dark" width="24" height="24" patternUnits="userSpaceOnUse">
+    <rect width="24" height="24" fill="#4a4a4a"/>
+    <path d="M0 0H12V12H0ZM12 12H24V24H12Z" fill="#5c5c5c"/>
+  </pattern>
+  <pattern id="chess-light" width="24" height="24" patternUnits="userSpaceOnUse">
+    <rect width="24" height="24" fill="#ffffff"/>
+    <path d="M0 0H12V12H0ZM12 12H24V24H12Z" fill="#d0d0d0"/>
+  </pattern>
+  <rect id="window" width="1280" height="720" fill="#111213"/>
+  <g id="picture-on-dark" transform="translate(80 240)">
+    <rect width="480" height="240" fill="url(#chess-dark)"/>
+    <circle cx="150" cy="120" r="60" fill="#fff"/>
+    <circle cx="330" cy="120" r="60" fill="#000"/>
+  </g>
+  <g id="picture-on-light" transform="translate(720 240)">
+    <rect width="480" height="240" fill="url(#chess-light)"/>
+    <circle cx="150" cy="120" r="60" fill="#fff"/>
+    <circle cx="330" cy="120" r="60" fill="#000"/>
+  </g>
+</svg>

@@ -1,0 +1,640 @@
+use crate::{app::*, support::*};
+use pdplay::{
+    actions::{Place, find_action},
+    config::{Config, DEFAULT},
+    panel::Mode,
+};
+
+const VIDEO: &str = "video_with_sound.mp4";
+const IMAGE: &str = "image.png";
+const LONG_AUDIO: &str = "audio_of_90_seconds.opus";
+const NUMBERED: &str = "numbered_frames.mp4";
+/// It is not there.
+const MISSING: &str = "missing.mp4";
+
+fn usual() -> Config {
+    Config::parse("{}").unwrap()
+}
+
+/// Waits until the item with this name is selected.
+#[track_caller]
+fn expect_selected(app: &mut App, name: &str) {
+    app.wait_until(|app| app.selected().as_deref() == Some(name));
+}
+
+// Given: no config; a playing sound, a video and a transparent image; every default key of `player`, `pipette`,
+// `inspector` and `all`.
+// Expected: each does its action.
+#[test]
+fn i__player_is_on_its_default_keys() {
+    let mut app = App::open_with(LONG_AUDIO, usual());
+    app.key("space");
+    assert!(!app.is_playing());
+    app.key("r");
+    assert!(app.settings().repeats);
+    for (key, seconds) in [
+        ("lshift+l", 30.0),
+        ("lshift+right", 60.0),
+        ("l", 65.0),
+        ("right", 70.0),
+        ("h", 65.0),
+        ("left", 60.0),
+        ("lshift+h", 30.0),
+        ("rshift+left", 0.0),
+    ] {
+        app.key(key);
+        assert_near(app.position(), seconds, 0.001);
+    }
+    for (key, speed) in [("lshift+k", 1.25), ("lshift+up", 1.5), ("lshift+j", 1.25), ("lshift+down", 1.0)] {
+        app.key(key);
+        assert_eq!(app.speed(), speed, "{key}");
+    }
+    for (key, volume) in [("k", 105.0), ("up", 110.0), ("j", 105.0), ("down", 100.0)] {
+        app.key(key);
+        assert_eq!(app.volume(), volume, "{key}");
+    }
+    app.key("m");
+    assert!(app.settings().is_muted);
+    app.key("p");
+    assert_eq!(app.panel_mode(), Mode::Always);
+    for is_there in [true, false] {
+        app.key("g");
+        assert_eq!(app.read(|player, _| player.strip().is_some()), is_there);
+    }
+    for corner in [[0xc6, 0xcb, 0xce], BACKGROUND] {
+        app.key("t");
+        assert_eq!(app.shot().at((2.0, 2.0)), corner);
+    }
+    for (keys, place) in [("tab", Place::Tree), ("i", Place::Inspector), ("i escape", Place::Player)] {
+        app.keys(keys);
+        assert_eq!(app.place(), place);
+        app.key(keys.split(' ').next_back().unwrap());
+        assert_eq!(app.place(), Place::Player);
+    }
+
+    let mut app = App::open_with(NUMBERED, usual());
+    app.key("space");
+    for (key, number) in [(".", 1), (".", 2), (",", 1)] {
+        app.key(key);
+        assert_eq!(app.shot().number(HEIGHT), number, "{key}");
+    }
+    for hide in ["c", "escape"] {
+        app.key("c");
+        assert_eq!(app.place(), Place::Pipette);
+        app.key(hide);
+        assert_eq!(app.place(), Place::Player);
+    }
+
+    let mut app = App::open_with("formats/png.png", usual());
+    // The colors of the first two squares of a checkerboard.
+    let dark = ([0x5c; 3], [0x4a; 3]);
+    for background in [dark, ([0xd0; 3], WHITE), (BLACK, BLACK), (WHITE, WHITE), dark] {
+        // The picture is 1080 wide in the middle of the window, its last third is transparent.
+        let shot = app.shot();
+        let square = |row: f32| shot.at((100.0 + 70.5 * 12.0, (row + 0.5) * 12.0));
+        assert_eq!((square(0.0), square(1.0)), background);
+        app.key("b");
+    }
+
+    let folder = Folder::new();
+    ["1.mp4", "2.mp4"].iter().for_each(|name| folder.copy(VIDEO, name));
+    let mut app = Setup::new(launch_in(&folder.path(""), "1.mp4")).config(usual()).start();
+    for (key, name) in [("lshift+.", "2.mp4"), ("lshift+,", "1.mp4")] {
+        app.key(key);
+        app.wait_until(|app| app.file() == name && app.has_file());
+    }
+}
+
+// Given: no config; every default key of `error`, and those that quit, over a video, an image and an error screen, with
+// the tree and without it.
+// Expected: each does its action. Only `player` has one that quits.
+#[test]
+fn i__screen_and_quitting_are_on_their_default_keys() {
+    let mut app = App::open_with(MISSING, usual());
+    app.key("tab");
+    assert_eq!(app.place(), Place::Tree);
+    app.key("tab");
+    app.key("lctrl+c");
+    let log = app.screen(|screen, _, _| screen.log());
+    assert_eq!(app.clipboard(), Some(log));
+    app.key("p");
+    assert_eq!(app.panel_mode(), Mode::Always);
+
+    // The file, and what is pressed before the key.
+    for (name, keys, quits) in [
+        (VIDEO, "q", true),
+        (IMAGE, "q", true),
+        (MISSING, "q", false),
+        (VIDEO, "tab q", false),
+        (VIDEO, "lctrl+q", false),
+        (MISSING, "lctrl+q", false),
+        (VIDEO, "tab lctrl+q", false),
+    ] {
+        let mut app = App::open_with(name, usual());
+        app.keys(keys);
+        assert_eq!(app.has_quit(), quits, "{name}, {keys}");
+    }
+}
+
+// Given: no config; the file tree over a video; every default key of `tree`, `filter`, `rename` and `question`.
+// Expected: each does its action.
+#[test]
+fn i__tree_is_on_its_default_keys() {
+    let folder = Folder::with(&["a/1/", "a/2/", "b/"]);
+    folder.copy(VIDEO, "video.mp4");
+    let mut app = Setup::new(launch_in(&folder.path(""), "video.mp4")).config(usual()).start();
+    app.key("tab");
+    app.expect_names(&["a", "b", "video.mp4"]);
+    for (key, name) in [("k", "b"), ("up", "a"), ("j", "b"), ("down", "video.mp4")] {
+        app.key(key);
+        assert_eq!(app.selected().as_deref(), Some(name), "{key}");
+    }
+    app.keys("up up");
+    for (into, out) in [("l", "h"), ("right", "left")] {
+        app.key(into);
+        assert_eq!(app.folder(), folder.path("a"), "{into}");
+        app.key(out);
+        expect_selected(&mut app, "a");
+    }
+    app.expect_names(&["a", "b", "video.mp4"]);
+
+    app.keys("f v");
+    app.expect_names(&["video.mp4"]);
+    app.key("enter");
+    assert_eq!(app.place(), Place::Tree);
+    app.key("f");
+    // Held on, it does not go on to the tree.
+    (0..2).for_each(|_| app.hold("escape"));
+    app.let_go("escape");
+    assert_eq!(app.place(), Place::Tree);
+    app.expect_names(&["video.mp4"]);
+    app.key("lshift+f");
+    app.expect_names(&["a", "b", "video.mp4"]);
+
+    app.select("b");
+    for no in ["n", "escape"] {
+        app.key("d");
+        assert_eq!(app.place(), Place::Question);
+        app.key(no);
+        assert_eq!((app.place(), app.names().len()), (Place::Tree, 3));
+    }
+    app.keys("d y");
+    app.expect_names(&["a", "video.mp4"]);
+    app.select("a");
+    app.keys("r c escape");
+    app.expect_names(&["a", "video.mp4"]);
+    app.keys("r a a enter");
+    app.expect_names(&["aa", "video.mp4"]);
+    assert_eq!(app.selected().as_deref(), Some("aa"));
+    app.keys("d enter");
+    app.expect_names(&["video.mp4"]);
+
+    let open = app.folder();
+    app.key("g");
+    assert_eq!(app.folder(), app.own.path("home"));
+    app.keys("tab tab");
+    assert_eq!(app.folder(), open);
+    app.key("escape");
+    assert!(!app.has_tree());
+    for key in ["space", "enter"] {
+        app.key("tab");
+        app.select("video.mp4");
+        app.key(key);
+        assert!(!app.has_tree(), "{key}");
+    }
+}
+
+// Given: no config; a line that is typed into; every default key of `line`.
+// Expected: each does its action.
+#[test]
+fn i__line_is_on_its_default_keys() {
+    let mut app = Setup::new(launch_in(&media(""), MISSING)).config(usual()).start();
+    app.keys("tab f");
+    for (from, keys, after) in [
+        ("one t|wo/a b", "left", "one |two/a b"),
+        ("one t|wo/a b", "right", "one tw|o/a b"),
+        ("one two/a| b", "lctrl+left", "one two/|a b"),
+        ("one t|wo/a b", "lctrl+right", "one two|/a b"),
+        ("one two/a| b", "lalt+left", "one |two/a b"),
+        ("one t|wo/a b", "lalt+right", "one two/a| b"),
+        ("one t|wo/a b", "lctrl+q", "|one two/a b"),
+        ("one t|wo/a b", "lctrl+e", "one two/a b|"),
+        ("one t|wo/a b", "lshift+left", "one [t]wo/a b<"),
+        ("one t|wo/a b", "lshift+right", "one t[w]o/a b"),
+        ("one two/a| b", "lctrl+lshift+left", "one two/[a] b<"),
+        ("one t|wo/a b", "lctrl+lshift+right", "one t[wo]/a b"),
+        ("one two/a| b", "lalt+lshift+left", "one [two/a] b<"),
+        ("one t|wo/a b", "lalt+lshift+right", "one t[wo/a] b"),
+        ("one t|wo/a b", "lctrl+lshift+q", "[one t]wo/a b<"),
+        ("one t|wo/a b", "lctrl+lshift+e", "one t[wo/a b]"),
+        ("one t|wo/a b", "lctrl+a", "[one two/a b]"),
+        ("one t|wo/a b", "backspace", "one |wo/a b"),
+        ("one t|wo/a b", "lshift+backspace", "one t|o/a b"),
+        ("one two/a| b", "lctrl+backspace", "one two/| b"),
+        ("one t|wo/a b", "lctrl+lshift+backspace", "one t|/a b"),
+        ("one two/a| b", "lalt+backspace", "one | b"),
+        ("one t|wo/a b", "lalt+lshift+backspace", "one t| b"),
+        ("one [two]/a b", "lctrl+x", "one |/a b"),
+    ] {
+        app.set_line(from);
+        app.key(keys);
+        assert_eq!(app.line(), after, "{keys}");
+    }
+    app.assert_line(
+        "one [two]/a b",
+        "ctrl+c one_[two]/a_b, right one_two|/a_b, ctrl+v one_twotwo|/a_b, ctrl+z one_two|/a_b, \
+         ctrl+shift+z one_twotwo|/a_b",
+    );
+}
+
+/// Every action with its place and the key that it is bound to here.
+fn bound_apart() -> (Vec<(String, Place, String)>, Config) {
+    let config: serde_json::Value = serde_json::from_str(DEFAULT).unwrap();
+    let modifiers = ["", "lctrl+", "lalt+", "lshift+", "lctrl+lalt+", "lctrl+lshift+", "lalt+lshift+"];
+    let listed = config["bind"]["list"].as_array().unwrap().iter().enumerate();
+    let actions: Vec<_> = listed
+        .map(|(number, binding)| {
+            let name = binding.as_object().unwrap().keys().find(|key| *key != "description").unwrap();
+            let key = format!("{}f{}", modifiers[number / 12], number % 12 + 1);
+            (name.clone(), find_action(name).unwrap().0, key)
+        })
+        .collect();
+    let list: Vec<String> = actions.iter().map(|(name, _, key)| format!(r#"{{ "{name}": "{key}" }}"#)).collect();
+    let config = Config::parse(&format!(r#"{{ "bind": {{ "clear": true, "list": [{}] }} }}"#, list.join(", ")));
+    (actions, config.unwrap())
+}
+
+// Given: every action on a key of its own, and each place with the keyboard in turn: over a paused video, over a
+// playing sound and an error screen, the file tree over both, its filter, a name in it, a question.
+// Expected: the keys of every other place change nothing, those of `all` work in each where keys do not type, those of
+// `line` only where they do. The key that ends a place still does, and the one below has the keyboard again.
+#[test]
+fn i__only_actions_of_place_with_keyboard_work() {
+    let (actions, config) = bound_apart();
+    let key = |wanted: &str| actions.iter().find(|(name, ..)| name == wanted).unwrap().2.as_str();
+    // The file, the actions that lead to the place, and the one that ends it.
+    for (file, place, way, end) in [
+        (VIDEO, Place::Player, "player.playToggle", None),
+        (LONG_AUDIO, Place::Player, "", None),
+        (VIDEO, Place::Pipette, "player.playToggle player.pipetteShow", Some("pipette.pipetteHide")),
+        (VIDEO, Place::Inspector, "player.playToggle player.inspectorShow", Some("inspector.inspectorHide")),
+        (VIDEO, Place::Tree, "player.playToggle player.treeShow", Some("tree.treeHide")),
+        (MISSING, Place::Error, "", None),
+        (MISSING, Place::Tree, "error.treeShow", Some("tree.treeHide")),
+        (VIDEO, Place::Filter, "player.playToggle player.treeShow tree.filterShow", Some("filter.filterHide")),
+        (VIDEO, Place::Rename, "player.playToggle player.treeShow tree.rename", Some("rename.cancel")),
+        (VIDEO, Place::Question, "player.playToggle player.treeShow tree.trash", Some("question.no")),
+    ] {
+        let folder = Folder::new();
+        if file != MISSING {
+            folder.copy(file, file);
+        }
+        let mut app = Setup::new(launch_in(&folder.path(""), file)).config(config.clone()).start();
+        app.move_to((640.0, 300.0));
+        let mut below = app.place();
+        for action in way.split_whitespace() {
+            below = app.place();
+            app.key(key(action));
+            if action == "player.treeShow" {
+                app.expect_names(&[file]);
+            }
+        }
+        // Until the panel is gone and the inspector is there.
+        app.wait(1.0);
+        assert_eq!(app.place(), place, "{file}, {way}");
+
+        let state = |app: &mut App| {
+            let played = app.has_file().then(|| (app.is_playing(), app.settings()));
+            let tree = app.has_tree().then(|| (app.selected(), app.folder(), app.tree(|tree| tree.told().is_some())));
+            let colors = app.read(|player, _| player.colors());
+            ((app.place(), app.file(), played, tree, app.clipboard()), app.panel_mode(), colors)
+        };
+        let types = matches!(place, Place::Filter | Place::Rename);
+        let common = if types { Place::Line } else { Place::All };
+        let (before, shot) = (state(&mut app), app.shot());
+        for (name, _, key) in actions.iter().filter(|(_, of, _)| ![place, common].contains(of)) {
+            app.key(key);
+            assert!(!app.has_quit(), "{name} in {place:?}");
+            assert_eq!(state(&mut app), before, "{name} in {place:?}");
+        }
+        assert!(app.shot().is_same(&shot, shot.whole()), "{file}, {way}");
+
+        app.key(key("all.panelModeToggle"));
+        app.key(key("all.themeCycle"));
+        let after = state(&mut app);
+        assert_eq!((after.1 == before.1, after.2 == before.2), (types, types), "{place:?}");
+        if types {
+            app.keys(&format!("{} a {}", key("line.selectAll"), key("line.selectBack")));
+            assert_eq!(app.line(), "[a]<");
+        }
+        if let Some(end) = end {
+            app.key(key(end));
+            assert_eq!(app.place(), below, "{file}, {way}");
+            app.key(key(way.split_whitespace().next_back().unwrap()));
+            assert_eq!(app.place(), place);
+        }
+        app.key(key("all.quit"));
+        assert_eq!(app.has_quit(), !types, "{place:?}");
+    }
+}
+
+// Given: keys typing into the filter and into the name of an item; the default keys of every other place and of `all`,
+// and all actions of `all` on other keys with a sign and without one; a key held since before typing started.
+// Expected: they type what is on them, keys without a sign do nothing, only the actions of that place and of `line`
+// act. After it the actions of `all` work again.
+#[test]
+fn i__keys_type_into_filter_and_name() {
+    let folder = Folder::new();
+    folder.copy(LONG_AUDIO, "sound.opus");
+    let start = |config: Config| {
+        let mut app = Setup::new(launch_in(&folder.path(""), "sound.opus")).config(config).start();
+        app.key("tab");
+        app.expect_names(&["sound.opus"]);
+        app
+    };
+    let mut app = start(usual());
+    let look = |app: &mut App| (app.panel_mode(), app.read(|player, _| player.colors()));
+    let before = look(&mut app);
+    (0..2).for_each(|_| app.hold("f"));
+    app.let_go("f");
+    assert_eq!(app.line(), "|");
+    app.keys("p t r m h j k l space f lshift+f 1 lshift+1 kp5 lalt+x");
+    assert_eq!(app.line(), "ptrmhjkl fF1!x|");
+    app.keys("tab up down home delete f1 lctrl+c lctrl+b lshift+tab capslock capslock");
+    assert_eq!(app.line(), "ptrmhjkl fF1!x|");
+    assert!(app.is_playing() && !app.settings().is_muted && !app.settings().repeats);
+    (0..2).for_each(|_| app.hold("x"));
+    app.let_go("x");
+    assert_eq!(app.line(), "ptrmhjkl fF1!xxx|");
+    app.keys("escape lshift+f r p t d g n y tab space f1 up lctrl+b");
+    assert_eq!(app.line(), "ptdgny |.opus");
+    app.keys("lctrl+left x");
+    assert_eq!(app.line(), "x|ptdgny .opus");
+    assert_eq!(look(&mut app), before);
+    app.keys("escape p t");
+    let after = look(&mut app);
+    assert!(after.0 != before.0 && after.1 != before.1);
+
+    let list =
+        r#"{ "all.panelModeToggle": ["z", "f5"] }, { "all.themeCycle": ["y", "f6"] }, { "all.quit": ["x", "f7"] }"#;
+    let mut app = start(bound("xkb", &format!(r#""list": [{list}]"#)));
+    let before = look(&mut app);
+    app.keys("f z y x f5 f6 f7");
+    assert_eq!(app.line(), "zyx|");
+    assert_eq!(look(&mut app), before);
+    app.keys("escape f7");
+    assert!(app.has_quit());
+}
+
+// Given: one combination bound in `all`, in `player` and not in `error`, in both orders.
+// Expected: with a file open the action of `player` works, on the error screen the one of `all`.
+#[test]
+fn i__binding_of_place_goes_before_all() {
+    let (everywhere, here) = (r#"{ "all.panelModeToggle": "x" }"#, r#"{ "player.playToggle": "x" }"#);
+    for list in [format!("{everywhere}, {here}"), format!("{here}, {everywhere}")] {
+        let config = bound("xkb", &format!(r#""list": [{list}]"#));
+        let mut app = App::open_with(VIDEO, config.clone());
+        app.key("x");
+        assert_eq!((app.is_playing(), app.panel_mode()), (false, Mode::Always), "{list}");
+        let mut app = App::open_with(MISSING, config);
+        app.key("x");
+        assert_eq!(app.panel_mode(), Mode::Hover, "{list}");
+    }
+}
+
+// Given: an image, a video without sound, one that does not seek and so has no step back, a sound; the keys of what
+// they have no use for.
+// Expected: nothing changes, and the keys that they do have a use for work.
+#[test]
+fn i__action_without_use_does_nothing() {
+    let (volume, seeking) = (["k", "j", "m"], ["l", "h", "lshift+l", "lshift+h"]);
+    let (steps, others) = ([".", ","], ["space", "r", "lshift+k", "lshift+j"]);
+    let everything = [&volume[..], &seeking, &steps, &others].concat();
+    for (name, useless) in [
+        (IMAGE, &everything[..]),
+        ("video_without_sound.mp4", &volume),
+        ("numbered_frames_without_duration.mkv", &["l", "h", "lshift+l", "lshift+h", ","]),
+        ("audio.flac", &steps),
+    ] {
+        let mut app = App::open(name);
+        app.wait(0.5);
+        let state = |app: &mut App| (app.is_playing(), app.settings(), app.position());
+        for key in &everything {
+            let before = state(&mut app);
+            app.key(key);
+            assert_eq!(state(&mut app) == before, useless.contains(key), "{key} for {name}");
+        }
+    }
+}
+
+// Given: each kind of default key pressed and then held for three repeats more.
+// Expected: seeking, frame steps, volume, speed, moving through the file tree, typing and the actions of `line` go four
+// times, everything else once.
+#[test]
+fn i__held_key_repeats_only_some_actions() {
+    let hold = |app: &mut App, places: &str| {
+        let places: Vec<&str> = places.split('+').collect();
+        places.iter().for_each(|place| app.hold(place));
+        (0..3).for_each(|_| app.hold(places[places.len() - 1]));
+        places.iter().for_each(|place| app.let_go(place));
+    };
+    let mut app = App::open(LONG_AUDIO);
+    ["space", "r", "m", "p"].iter().for_each(|key| hold(&mut app, key));
+    assert!(!app.is_playing() && app.settings().repeats && app.settings().is_muted);
+    assert_eq!(app.panel_mode(), Mode::Hover);
+    for (places, seconds) in [("l", 20.0), ("h", 0.0), ("lshift+l", 90.0), ("lshift+h", 0.0)] {
+        hold(&mut app, places);
+        assert_near(app.position(), seconds, 0.01);
+    }
+    for (places, volume, speed) in
+        [("k", 120.0, 1.0), ("j", 100.0, 1.0), ("lshift+k", 100.0, 2.0), ("lshift+j", 100.0, 1.0)]
+    {
+        hold(&mut app, places);
+        assert_eq!((app.volume(), app.speed()), (volume, speed), "{places}");
+    }
+
+    let mut app = App::open(NUMBERED);
+    app.key("space");
+    for (key, number) in [(".", 4), (",", 0)] {
+        hold(&mut app, key);
+        assert_eq!(app.shot().number(PANEL), number, "{key}");
+    }
+
+    let mut app = App::open("formats/svg.svg");
+    hold(&mut app, "b");
+    // The second background, a square of one of its colors.
+    assert!([[0xd0; 3], WHITE].contains(&app.shot().at((1000.0, 334.0))));
+
+    let folder = Folder::with(&["1/1/1/1/1/1/", "2/", "3/", "4/", "5/", "6/"]);
+    let mut app = Setup::new(launch_in(&folder.path(""), "none")).config(all_items()).start();
+    app.key("tab");
+    app.expect_names(&["1", "2", "3", "4", "5", "6"]);
+    for (key, name) in [("down", "5"), ("up", "1"), ("j", "5"), ("k", "1")] {
+        hold(&mut app, key);
+        assert_eq!(app.selected().as_deref(), Some(name), "{key}");
+    }
+    // An item is there as soon as its folder is read.
+    let first = |app: &mut App, path: &str| {
+        app.wait_until(|app| app.folder() == folder.path(path) && app.selected().is_some());
+    };
+    for (into, out) in [("right", "left"), ("l", "h")] {
+        app.hold(into);
+        for path in ["1", "1/1", "1/1/1"] {
+            first(&mut app, path);
+            app.hold(into);
+        }
+        app.let_go(into);
+        first(&mut app, "1/1/1/1");
+        hold(&mut app, out);
+        assert_eq!(app.folder().components().count(), folder.path("").components().count());
+        first(&mut app, "");
+    }
+
+    app.key("f");
+    for (from, places, after) in [
+        ("|", "a", "aaaa|"),
+        ("abcdef|", "left", "ab|cdef"),
+        ("a b c d e|", "lctrl+lshift+left", "a [b c d e]<"),
+        ("abcdef|", "backspace", "ab|"),
+        ("ab[c]def", "lctrl+x", "ab|def"),
+        ("|abcdef", "lshift+backspace", "|ef"),
+    ] {
+        app.set_line(from);
+        hold(&mut app, places);
+        assert_eq!(app.line(), after, "{places}");
+    }
+    app.set_line("ab|");
+    app.set_clipboard("xy");
+    for (places, after) in [("lctrl+v", "abxyxyxyxy|"), ("lctrl+z", "ab|"), ("lctrl+lshift+z", "abxyxyxyxy|")] {
+        hold(&mut app, places);
+        assert_eq!(app.line(), after, "{places}");
+    }
+    app.key("escape");
+    for has_tree in [false, true] {
+        hold(&mut app, "tab");
+        assert_eq!(app.has_tree(), has_tree);
+    }
+}
+
+// Given: a file of 4 seconds and one of 90, seeking by keys further than there is.
+// Expected: the position is the beginning or the end, and a playing file ends there as usual.
+#[test]
+fn i__seeking_stops_at_beginning_and_end() {
+    let mut app = App::open(VIDEO);
+    app.wait(1.0);
+    app.key("h");
+    assert_near(app.position(), 0.0, 0.001);
+    assert_color(app.shot().at((640.0, 334.0)), RED);
+    assert!(app.is_playing());
+    app.key("l");
+    app.wait(0.1);
+    assert_near(app.position(), 4.0, 0.001);
+    assert_color(app.shot().at((640.0, 334.0)), YELLOW);
+    assert!(!app.is_playing());
+    // The end is still the end: play starts over from here.
+    app.keys("l space");
+    app.wait(0.5);
+    assert_near(app.position(), 0.5, 0.05);
+
+    let mut app = App::open(LONG_AUDIO);
+    app.key("space");
+    for seconds in [30.0, 60.0, 90.0, 90.0] {
+        app.key("lshift+l");
+        assert_near(app.position(), seconds, 0.01);
+    }
+}
+
+// Given: `clear` is `false` or left out; one action with a new combination, one with two that are default ones of other
+// actions, one of them in another place, and one with a default combination of an action that has two.
+// Expected: the listed actions have only the listed keys, the others keep their default ones without those listed in
+// the same place.
+#[test]
+fn i__listed_bindings_are_added_to_default_ones() {
+    let list = r#""list": [{ "player.playToggle": "x" }, { "player.volumeMute": ["r", "ctrl+c"] }, { "player.volumeIncrease": "right" }]"#;
+    for bind in [format!(r#""clear": false, {list}"#), list.to_owned()] {
+        let mut app = App::open_with(VIDEO, bound("xkb", &bind));
+        let mut check = |key: &str, plays: bool, is_muted: bool, volume: f64| {
+            app.key(key);
+            assert_eq!(
+                (app.is_playing(), app.settings().is_muted, app.volume()),
+                (plays, is_muted, volume),
+                "{key}, {bind}"
+            );
+            assert!(!app.settings().repeats);
+        };
+        for (key, plays, is_muted, volume) in [
+            ("space", true, false, 100.0),
+            ("x", false, false, 100.0),
+            ("m", false, false, 100.0),
+            ("r", false, true, 100.0),
+            ("lctrl+c", false, false, 100.0),
+            ("j", false, false, 95.0),
+            ("down", false, false, 90.0),
+            ("k", false, false, 90.0),
+            ("up", false, false, 90.0),
+            ("right", false, false, 95.0),
+        ] {
+            check(key, plays, is_muted, volume);
+        }
+        assert_eq!(app.position(), 0.0);
+        app.keys("l p");
+        assert!(app.position() > 0.0 && app.panel_mode() == Mode::Hover, "{bind}");
+
+        let mut app = App::open_with(MISSING, bound("xkb", &bind));
+        app.key("lctrl+c");
+        assert!(app.clipboard().is_some(), "{bind}");
+    }
+}
+
+// Given: `clear` is `true` and one combination is listed; then no list at all.
+// Expected: the listed one works, no default one does.
+#[test]
+fn i__clear_leaves_only_listed_bindings() {
+    for (bind, works) in
+        [(r#""clear": true, "list": [{ "player.playToggle": "x" }]"#, true), (r#""clear": true"#, false)]
+    {
+        let mut app = App::open_with(VIDEO, bound("xkb", bind));
+        app.key("x");
+        assert_eq!(app.is_playing(), !works);
+        let state = |app: &mut App| (app.is_playing(), app.settings(), app.position(), app.panel_mode());
+        let before = state(&mut app);
+        app.keys("space r l right lshift+l lshift+k k up m p");
+        assert_eq!(state(&mut app), before);
+    }
+}
+
+// Given: `clear` is `false` or left out; several actions bound to `null`. Then a key for `all.quit`, which is bound to
+// `null` by default.
+// Expected: the default keys of those actions do nothing, all the others still work. The given key quits, but not where
+// keys type.
+#[test]
+fn i__action_bound_to_null_has_no_keys() {
+    let list = r#""list": [{ "player.playToggle": null }, { "player.volumeIncrease": null }, { "player.treeShow": null },
+        { "all.panelModeToggle": null }, { "tree.treeHide": null }]"#;
+    for bind in [format!(r#""clear": false, {list}"#), list.to_owned()] {
+        let mut app = App::open_with(VIDEO, bound("xkb", &bind));
+        app.keys("down space k up tab p");
+        assert!(app.is_playing() && !app.has_tree(), "{bind}");
+        assert_eq!((app.volume(), app.panel_mode()), (95.0, Mode::Always), "{bind}");
+        app.keys("r m");
+        assert!(app.settings().repeats && app.settings().is_muted, "{bind}");
+
+        // The same name in another place is another action, and so is another one on the same key.
+        let mut app = App::open_with(MISSING, bound("xkb", &bind));
+        app.key("tab");
+        assert!(app.has_tree(), "{bind}");
+        app.keys("tab escape");
+        assert!(app.has_tree(), "{bind}");
+    }
+
+    for (name, keys, quits) in [
+        (VIDEO, "lctrl+q", true),
+        (MISSING, "lctrl+q", true),
+        (VIDEO, "tab lctrl+q", true),
+        (VIDEO, "tab f lctrl+q", false),
+    ] {
+        let mut app = App::open_with(name, bound("xkb", r#""list": [{ "all.quit": "ctrl+q" }]"#));
+        app.keys(keys);
+        assert_eq!(app.has_quit(), quits, "{name}, {keys}");
+    }
+}

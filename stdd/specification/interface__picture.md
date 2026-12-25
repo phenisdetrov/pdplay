@@ -1,0 +1,19 @@
+# Interface: Picture (Depends on: interface__window.md, media__file.md)
+
+What is it: the video or image in the window: how large it is, which part of it is seen, and what is under its transparent parts.
+What isn't it: the size of the window.
+
+Its place is the window without the panel, when the panel takes a space of its own.
+
+| Criteria | Test | Status |
+|----------|------|--------|
+| Until it is zoomed or moved, a picture fills its place: whole, as large as fits, with its proportions kept, also when its pixels are wider than high | tests/interface__picture.rs i__picture_fills_its_place - pictures and windows of many proportions | OK |
+| Turning the wheel up over it makes it larger, turning it down makes it smaller, by a tenth for each step | tests/interface__picture.rs i__wheel_zooms_by_a_tenth - whole steps and parts of them | OK |
+| The point of the picture under the cursor stays under the cursor while it is zoomed | tests/interface__picture.rs i__point_under_cursor_stays - zooms at several points | OK |
+| The zoom goes from 1% to 10000%; at 100% one pixel of the picture takes one pixel of the screen | tests/interface__picture.rs i__zoom_goes_from_1_to_10000_percent - to both ends | OK |
+| While the middle mouse button is held, the picture moves with the cursor | tests/interface__picture.rs i__middle_button_moves_picture - drags it | OK |
+| Pressing and releasing the middle mouse button without moving the mouse by a single pixel fits the picture into its place again | tests/interface__picture.rs i__middle_click_fits_picture_again - clicks after moving and zooming | OK |
+| Another file starts without zoom | tests/interface__picture.rs i__next_file_starts_without_zoom - opens another | OK |
+| An SVG is sharp at any size it is shown at | tests/interface__picture.rs i__svg_is_sharp_at_any_size - looks at its edges when zoomed | OK |
+| Under the transparent parts lies the background: the first one of `backgrounds` at start, `player.backgroundCycle` switches to the next one, after the last one to the first | tests/interface__picture.rs i__transparent_parts_show_background - every background<br>tests/interface__picture.rs i__checkerboard_moves_with_picture - moves the picture | OK |
+| The checkerboards look like the mockup | manual - compare with mockups/backgrounds.svg | -- |

@@ -1,0 +1,373 @@
+{
+  "bind": {
+    "clear": false,
+    "list": [
+      {
+        "player.treeShow": "tab",
+        "description": "Shows the file tree."
+      },
+      {
+        "player.playToggle": "space",
+        "description": "Pauses or resumes."
+      },
+      {
+        "player.frameForward": ".",
+        "description": "Pauses and shows the next frame."
+      },
+      {
+        "player.frameBackward": ",",
+        "description": "Pauses and shows the previous frame."
+      },
+      {
+        "player.previous": "shift+,",
+        "description": "Opens the previous file of the folder."
+      },
+      {
+        "player.next": "shift+.",
+        "description": "Opens the next file of the folder."
+      },
+      {
+        "player.repeatToggle": "r",
+        "description": "Turns repeating on or off."
+      },
+      {
+        "player.seekForward": ["l", "right"],
+        "description": "Goes forward by seekStep."
+      },
+      {
+        "player.seekBackward": ["h", "left"],
+        "description": "Goes back by seekStep."
+      },
+      {
+        "player.seekForwardSecond": ["shift+l", "shift+right"],
+        "description": "Goes forward by seekSecondStep."
+      },
+      {
+        "player.seekBackwardSecond": ["shift+h", "shift+left"],
+        "description": "Goes back by seekSecondStep."
+      },
+      {
+        "player.speedIncrease": ["shift+k", "shift+up"],
+        "description": "Raises the speed by 25%."
+      },
+      {
+        "player.speedDecrease": ["shift+j", "shift+down"],
+        "description": "Lowers the speed by 25%."
+      },
+      {
+        "player.volumeIncrease": ["k", "up"],
+        "description": "Raises the volume by 5%."
+      },
+      {
+        "player.volumeDecrease": ["j", "down"],
+        "description": "Lowers the volume by 5%."
+      },
+      {
+        "player.volumeMute": "m",
+        "description": "Mutes the sound or brings it back."
+      },
+      {
+        "player.backgroundCycle": "b",
+        "description": "Switches to the next background, after the last one to the first."
+      },
+      {
+        "player.pipetteShow": "c",
+        "description": "Shows the pipette, which tells the color under the cursor. A click copies it."
+      },
+      {
+        "player.inspectorShow": "i",
+        "description": "Shows the inspector: what the file consists of and what is written in it."
+      },
+      {
+        "player.bitrateToggle": "g",
+        "description": "Shows or hides the bitrate of the last 60 seconds."
+      },
+      {
+        "player.quit": "q",
+        "description": "Quits the player."
+      },
+      {
+        "pipette.pipetteHide": ["c", "escape"],
+        "description": "Closes the pipette without copying."
+      },
+      {
+        "inspector.inspectorHide": ["i", "escape"],
+        "description": "Hides the inspector."
+      },
+      {
+        "tree.treeHide": ["tab", "escape"],
+        "description": "Hides the file tree."
+      },
+      {
+        "tree.previous": ["k", "up"],
+        "description": "Selects the item above."
+      },
+      {
+        "tree.next": ["j", "down"],
+        "description": "Selects the item below."
+      },
+      {
+        "tree.in": ["l", "right"],
+        "description": "Goes into the selected folder."
+      },
+      {
+        "tree.out": ["h", "left"],
+        "description": "Goes to the folder above."
+      },
+      {
+        "tree.open": ["space", "enter"],
+        "description": "Opens the selected file."
+      },
+      {
+        "tree.filterShow": "f",
+        "description": "Starts typing into the filter."
+      },
+      {
+        "tree.filterReset": "shift+f",
+        "description": "Resets the filter, the folder shows all its items."
+      },
+      {
+        "tree.home": "g",
+        "description": "Opens the home folder."
+      },
+      {
+        "tree.trash": "d",
+        "description": "Moves the selected item to the trash, after a question."
+      },
+      {
+        "tree.rename": "r",
+        "description": "Starts typing into the name of the selected item."
+      },
+      {
+        "filter.filterHide": ["enter", "escape"],
+        "description": "Stops typing into the filter."
+      },
+      {
+        "rename.apply": "enter",
+        "description": "Gives the item the typed name."
+      },
+      {
+        "rename.cancel": "escape",
+        "description": "Leaves the item its name."
+      },
+      {
+        "question.yes": ["y", "enter"],
+        "description": "Does what the question asks."
+      },
+      {
+        "question.no": ["n", "escape"],
+        "description": "Does not do it."
+      },
+      {
+        "line.back": "left",
+        "description": "Moves the cursor back by a character."
+      },
+      {
+        "line.forward": "right",
+        "description": "Moves the cursor forward by a character."
+      },
+      {
+        "line.backWord": "ctrl+left",
+        "description": "Moves the cursor back by a small word."
+      },
+      {
+        "line.forwardWord": "ctrl+right",
+        "description": "Moves the cursor forward by a small word."
+      },
+      {
+        "line.backBigWord": "alt+left",
+        "description": "Moves the cursor back by a big word."
+      },
+      {
+        "line.forwardBigWord": "alt+right",
+        "description": "Moves the cursor forward by a big word."
+      },
+      {
+        "line.begin": "ctrl+q",
+        "description": "Moves the cursor to the beginning."
+      },
+      {
+        "line.end": "ctrl+e",
+        "description": "Moves the cursor to the end."
+      },
+      {
+        "line.selectBack": "shift+left",
+        "description": "Selects back by a character."
+      },
+      {
+        "line.selectForward": "shift+right",
+        "description": "Selects forward by a character."
+      },
+      {
+        "line.selectBackWord": "ctrl+shift+left",
+        "description": "Selects back by a small word."
+      },
+      {
+        "line.selectForwardWord": "ctrl+shift+right",
+        "description": "Selects forward by a small word."
+      },
+      {
+        "line.selectBackBigWord": "alt+shift+left",
+        "description": "Selects back by a big word."
+      },
+      {
+        "line.selectForwardBigWord": "alt+shift+right",
+        "description": "Selects forward by a big word."
+      },
+      {
+        "line.selectBegin": "ctrl+shift+q",
+        "description": "Selects to the beginning."
+      },
+      {
+        "line.selectEnd": "ctrl+shift+e",
+        "description": "Selects to the end."
+      },
+      {
+        "line.selectAll": "ctrl+a",
+        "description": "Selects everything."
+      },
+      {
+        "line.deleteBack": "backspace",
+        "description": "Deletes what is selected, or a character back."
+      },
+      {
+        "line.deleteForward": "shift+backspace",
+        "description": "Deletes what is selected, or a character forward."
+      },
+      {
+        "line.deleteBackWord": "ctrl+backspace",
+        "description": "Deletes what is selected, or a small word back."
+      },
+      {
+        "line.deleteForwardWord": "ctrl+shift+backspace",
+        "description": "Deletes what is selected, or a small word forward."
+      },
+      {
+        "line.deleteBackBigWord": "alt+backspace",
+        "description": "Deletes what is selected, or a big word back."
+      },
+      {
+        "line.deleteForwardBigWord": "alt+shift+backspace",
+        "description": "Deletes what is selected, or a big word forward."
+      },
+      {
+        "line.copy": "ctrl+c",
+        "description": "Copies what is selected."
+      },
+      {
+        "line.cut": "ctrl+x",
+        "description": "Deletes what is selected."
+      },
+      {
+        "line.paste": "ctrl+v",
+        "description": "Puts in the text of the clipboard."
+      },
+      {
+        "line.undo": "ctrl+z",
+        "description": "Takes the last change back."
+      },
+      {
+        "line.redo": "ctrl+shift+z",
+        "description": "Makes it again."
+      },
+      {
+        "error.treeShow": "tab",
+        "description": "Shows the file tree."
+      },
+      {
+        "error.copyReport": "ctrl+c",
+        "description": "Copies the log."
+      },
+      {
+        "all.panelModeToggle": "p",
+        "description": "Switches the panel mode."
+      },
+      {
+        "all.themeCycle": "t",
+        "description": "Switches to the next theme of themes, after the last one to the first."
+      },
+      {
+        "all.quit": null,
+        "description": "Quits the player."
+      }
+    ]
+  },
+  "behaviour": [
+    {
+      "activatePanel": "hover",
+      "description": "The mode of the panel at start. \"hover\": it appears when the cursor is held over its place. \"always\": it stays visible. Values: \"hover\", \"always\"."
+    },
+    {
+      "defaultVolume": 100,
+      "description": "The volume at start, in percent. Values: from 0 to 250."
+    },
+    {
+      "defaultSpeed": 100,
+      "description": "The speed at start, in percent. Values: from 25 to 250 in steps of 25."
+    },
+    {
+      "secondLaunch": "replace",
+      "description": "What launching with another file does while the player is open. \"replace\": the file replaces the one in the open window. \"instance\": the file opens in its own window. Values: \"replace\", \"instance\"."
+    },
+    {
+      "seekStep": 5000,
+      "description": "The step of player.seekForward and player.seekBackward, in milliseconds. Values: whole numbers above 0."
+    },
+    {
+      "seekSecondStep": 30000,
+      "description": "The step of player.seekForwardSecond and player.seekBackwardSecond, in milliseconds. Values: whole numbers above 0."
+    },
+    {
+      "treeShow": "onlyCapable",
+      "description": "What the file tree shows. \"all\": everything. \"onlyVisible\": everything but hidden files and folders. \"onlyCapable\": the folders and the files the player can open, without the hidden ones. Values: \"all\", \"onlyVisible\", \"onlyCapable\"."
+    },
+    {
+      "treeInOpensFile": false,
+      "description": "Whether tree.in on a file opens it. Values: true, false."
+    },
+    {
+      "backgrounds": ["chess-dark", "chess-light", "000000", "FFFFFF"],
+      "description": "The backgrounds under the transparent parts of a video or image. The first one is used at start, player.backgroundCycle switches to the next one. Values: a list of colors as RRGGBB, \"chess-dark\" and \"chess-light\"."
+    },
+    {
+      "defaultTheme": "dark",
+      "description": "The theme at start, all.themeCycle switches to the next one. Values: the name of a theme from themes."
+    },
+    {
+      "bitrateUnit": "bit",
+      "description": "The unit of every bitrate, in the graph and in the inspector. \"bit\": Kbit/s, Mbit/s and Gbit/s. \"byte\": KB/s, MB/s and GB/s. The sizes of files are always in bytes. Values: \"bit\", \"byte\"."
+    },
+    {
+      "bindBy": "xkb",
+      "description": "How pressed keys are recognized. \"xkb\": by the keyboard settings of the system. \"scancode\": by their place on the keyboard. Values: \"xkb\", \"scancode\"."
+    }
+  ],
+  "themes": [
+    {
+      "dark": {
+        "background": "111213",
+        "surface": "1C1E20",
+        "raised": "2B2F32",
+        "line": "3B3F42",
+        "fill": "4A5055",
+        "dim": "7F878C",
+        "text": "DFE3E5",
+        "accent": "E2503C"
+      },
+      "description": "Light on dark. A theme has all eight colors as RRGGBB. background: the window around the video or image, and what lies deeper than the rest, like the timeline. surface: the panel, the boxes and the screens without a file. raised: what is under the cursor, the open folder. line: the lines between parts. fill: the played part of the timeline, the filled part of the sliders, a button that is switched on. dim: text and icons of less importance. text: text and icons, the selected item. accent: what is now, like the position on the timeline."
+    },
+    {
+      "light": {
+        "background": "C6CBCE",
+        "surface": "E6E9EA",
+        "raised": "D3D8DA",
+        "line": "B0B7BB",
+        "fill": "9AA2A7",
+        "dim": "626A6F",
+        "text": "1F2326",
+        "accent": "D23A26"
+      },
+      "description": "Dark on light."
+    }
+  ]
+}

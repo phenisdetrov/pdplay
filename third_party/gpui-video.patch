@@ -1,0 +1,1632 @@
+diff --git a/gpui/src/gpui.rs b/gpui/src/gpui.rs
+index 012d6a1..9900a5b 100644
+--- a/gpui/src/gpui.rs
++++ b/gpui/src/gpui.rs
+@@ -48,6 +48,8 @@ mod path_winding;
+ mod platform;
+ mod platform_scheduler;
+ mod scene;
++#[cfg(target_os = "linux")]
++mod video_frame;
+ mod shared_uri;
+ mod spring;
+ mod style;
+@@ -137,6 +139,8 @@ pub use platform::*;
+ pub use profiler::*;
+ pub use refineable::*;
+ pub use scene::*;
++#[cfg(target_os = "linux")]
++pub use video_frame::*;
+ pub use shared_uri::*;
+ pub use spring::*;
+ pub use style::*;
+@@ -350,4 +354,6 @@ pub struct GpuSpecs {
+     pub driver_name: String,
+     /// Further information about the driver, as reported by Vulkan.
+     pub driver_info: String,
++    /// The largest width and height of a texture, and so of a video frame.
++    pub max_texture_size: u32,
+ }
+diff --git a/gpui/src/platform/test/window.rs b/gpui/src/platform/test/window.rs
+index 23603da..0aca7e9 100644
+--- a/gpui/src/platform/test/window.rs
++++ b/gpui/src/platform/test/window.rs
+@@ -719,6 +719,23 @@ impl PlatformWindow for TestWindow {
+         }
+     }
+ 
++    #[cfg(target_os = "linux")]
++    fn read_video_frame(
++        &self,
++        surface: &crate::PaintSurface,
++        size: Size<DevicePixels>,
++    ) -> anyhow::Result<Vec<[u8; 4]>> {
++        match &mut self.0.lock().renderer {
++            Some(renderer) => renderer.read_video_frame(surface, size),
++            None => anyhow::bail!("no HeadlessRenderer configured"),
++        }
++    }
++
++    #[cfg(target_os = "linux")]
++    fn video_device(&self) -> Option<sync::Arc<crate::VideoDevice>> {
++        self.0.lock().renderer.as_ref()?.video_device()
++    }
++
+     fn sprite_atlas(&self) -> sync::Arc<dyn crate::PlatformAtlas> {
+         self.0.lock().sprite_atlas.clone()
+     }
+@@ -770,7 +787,7 @@ impl PlatformWindow for TestWindow {
+     fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
+ 
+     fn gpu_specs(&self) -> Option<GpuSpecs> {
+-        None
++        self.0.lock().renderer.as_ref()?.gpu_specs()
+     }
+ 
+     fn window_decorations(&self) -> Decorations {
+diff --git a/gpui/src/platform.rs b/gpui/src/platform.rs
+index 5607135..8469bcc 100644
+--- a/gpui/src/platform.rs
++++ b/gpui/src/platform.rs
+@@ -1415,6 +1415,23 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
+     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
+     fn draw(&self, scene: &Scene);
++
++    /// Draws a video frame offscreen and returns the colors and alpha of an image of this size, row by row.
++    #[cfg(target_os = "linux")]
++    fn read_video_frame(
++        &self,
++        _surface: &crate::PaintSurface,
++        _size: Size<DevicePixels>,
++    ) -> Result<Vec<[u8; 4]>> {
++        anyhow::bail!("read_video_frame not implemented for this platform")
++    }
++
++    /// The device that draws this window, if it can decode video too.
++    #[cfg(target_os = "linux")]
++    fn video_device(&self) -> Option<Arc<crate::VideoDevice>> {
++        None
++    }
++
+     fn schedule_frame(&self) {}
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
+     fn is_subpixel_rendering_supported(&self) -> bool;
+@@ -1571,9 +1588,30 @@ pub trait PlatformHeadlessRenderer {
+     /// window, but doesn't block on GPU completion or copy pixels back.
+     fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<()>;
+ 
++    /// Draws a video frame alone, like [`PlatformWindow::read_video_frame`].
++    #[cfg(target_os = "linux")]
++    fn read_video_frame(
++        &mut self,
++        _surface: &crate::PaintSurface,
++        _size: Size<DevicePixels>,
++    ) -> Result<Vec<[u8; 4]>> {
++        anyhow::bail!("read_video_frame not implemented for this renderer")
++    }
++
++    /// The device of this renderer, like [`PlatformWindow::video_device`].
++    #[cfg(target_os = "linux")]
++    fn video_device(&self) -> Option<Arc<crate::VideoDevice>> {
++        None
++    }
++
+     /// Returns the sprite atlas used by this renderer.
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
+ 
++    /// Returns what is known about the GPU, like [`PlatformWindow::gpu_specs`].
++    fn gpu_specs(&self) -> Option<GpuSpecs> {
++        None
++    }
++
+     /// Waits for frames submitted by [`Self::render_scene`] since the last call to
+     /// finish, then returns their GPU statistics. Fails with [`GpuStatsUnsupported`]
+     /// when this renderer can't measure GPU work.
+diff --git a/gpui/src/scene.rs b/gpui/src/scene.rs
+index b9f2d82..8f28e7f 100644
+--- a/gpui/src/scene.rs
++++ b/gpui/src/scene.rs
+@@ -1172,6 +1172,11 @@ pub struct PaintSurface {
+     pub content_mask: ContentMask<ScaledPixels>,
+     #[cfg(any(target_os = "macos", target_os = "ios"))]
+     pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
++    #[cfg(target_os = "linux")]
++    pub frame: std::sync::Arc<crate::VideoFrame>,
++    #[cfg(target_os = "linux")]
++    /// `None` to get the colors and alpha of the frame as they are.
++    pub background: Option<crate::VideoBackground<ScaledPixels>>,
+ }
+ 
+ impl From<PaintSurface> for Primitive {
+diff --git a/gpui/src/video_frame.rs b/gpui/src/video_frame.rs
+new file mode 100644
+index 0000000..d7d40ad
+--- /dev/null
++++ b/gpui/src/video_frame.rs
+@@ -0,0 +1,121 @@
++use crate::{Point, Rgba, Size, size};
++use std::{
++    any::Any,
++    ffi::{CStr, c_void},
++    fmt,
++    sync::{Arc, OnceLock},
++};
++
++/// The Vulkan device that draws a window, as raw handles, when it was made for decoding video too.
++pub struct VideoDevice {
++    /// A `PFN_vkGetInstanceProcAddr`.
++    pub get_instance_proc_addr: *const c_void,
++    /// A `VkInstance`.
++    pub instance: u64,
++    /// A `VkPhysicalDevice`.
++    pub physical_device: u64,
++    /// A `VkDevice`.
++    pub device: u64,
++    /// Queues that GPUI does not use: the index of the family, how many there are and `VkQueueFlags`.
++    pub queue_families: Vec<[u32; 3]>,
++    /// The enabled extensions of the device.
++    pub extensions: Vec<&'static CStr>,
++    /// Has to be called before each use of these queues.
++    pub lock_queues: extern "C" fn(),
++    /// Has to be called after each use of these queues.
++    pub unlock_queues: extern "C" fn(),
++    /// Keeps the device alive.
++    pub owner: Arc<dyn Any + Send + Sync>,
++}
++
++/// The planes of a video frame in images on the GPU: the first plane, then the second and the third in one image
++/// of two samples. A sample of two bytes takes two channels, the low byte first.
++pub trait VideoImages: Send + Sync {
++    /// The `VkDevice` of the images.
++    fn device(&self) -> u64;
++    /// The `VkImage`s, as a copy into them has left them.
++    fn images(&self) -> [u64; 2];
++    /// Keeps the images and what is in them.
++    fn memory(&self) -> Arc<dyn Any + Send + Sync>;
++    /// A place for what the renderer makes of the images.
++    fn prepared(&self) -> &OnceLock<Box<dyn Any + Send + Sync>>;
++}
++
++/// One plane of a decoded video frame in CPU memory.
++#[derive(Clone)]
++pub struct VideoPlane {
++    /// The bytes of the plane, `bytes_per_row * height` long.
++    pub data: Arc<dyn AsRef<[u8]> + Send + Sync>,
++    /// The width in samples.
++    pub width: u32,
++    /// The height in samples.
++    pub height: u32,
++    /// The distance between the starts of two rows.
++    pub bytes_per_row: u32,
++}
++
++/// How opaque each pixel of a video frame is.
++#[derive(Clone)]
++pub struct VideoAlpha {
++    /// The plane, of any size.
++    pub plane: VideoPlane,
++    /// Whether a sample takes two bytes (little-endian) instead of one.
++    pub two_byte_samples: bool,
++    /// Multiplies a normalized sample so that the largest code value becomes 1.
++    pub sample_scale: f32,
++    /// Whether the colors of the frame are already multiplied by it.
++    pub is_premultiplied: bool,
++}
++
++/// What is seen through the transparent parts of a video frame: a checkerboard, or one color twice.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub struct VideoBackground<P: Clone + std::fmt::Debug + Default + PartialEq> {
++    /// Where the first square begins.
++    pub origin: Point<P>,
++    /// The first square and every second one from it.
++    pub first: Rgba,
++    /// The other squares.
++    pub second: Rgba,
++    /// The side of a square.
++    pub square: P,
++}
++
++/// A decoded video frame. Its planes are uploaded as they are and turned into RGB by the shader.
++pub struct VideoFrame {
++    /// Frames of one stream share GPU textures.
++    pub stream_id: u64,
++    /// Identifies the frame within its stream; an unchanged frame is not uploaded again.
++    pub frame_id: u64,
++    /// The three planes in the order the rows of `to_rgb` expect.
++    pub planes: [VideoPlane; 3],
++    /// Where the samples of the planes are if not in their `data`.
++    pub images: Option<Arc<dyn VideoImages>>,
++    /// Whether a sample takes two bytes (little-endian) instead of one.
++    pub two_byte_samples: bool,
++    /// Multiplies a normalized sample so that the largest code value becomes 1.
++    pub sample_scale: f32,
++    /// Rows for red, green and blue: three plane factors and an offset.
++    pub to_rgb: [[f32; 4]; 3],
++    /// `None` when the frame has no transparent parts.
++    pub alpha: Option<VideoAlpha>,
++    /// Where in the planes lies what is shown at a place, both measured from the middle in parts of the size:
++    /// `[[a, b], [c, d]]` takes (x, y) to (ax + by, cx + dy). Turns by quarters and mirrors.
++    pub to_stored: [[f32; 2]; 2],
++}
++
++impl VideoFrame {
++    /// The width and the height in samples, as it is shown.
++    pub fn size(&self) -> Size<u32> {
++        let VideoPlane { width, height, .. } = self.planes[0];
++        if self.to_stored[0][0] == 0.0 { size(height, width) } else { size(width, height) }
++    }
++}
++
++impl fmt::Debug for VideoFrame {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("VideoFrame")
++            .field("stream_id", &self.stream_id)
++            .field("frame_id", &self.frame_id)
++            .finish_non_exhaustive()
++    }
++}
+diff --git a/gpui/src/window.rs b/gpui/src/window.rs
+index 1e993e6..a6cd988 100644
+--- a/gpui/src/window.rs
++++ b/gpui/src/window.rs
+@@ -6051,6 +6051,73 @@ impl Window {
+         });
+     }
+ 
++    /// Paint a video frame over a background into the scene for the next frame at the current z-index.
++    ///
++    /// This method should only be called as part of the paint phase of element drawing.
++    #[cfg(target_os = "linux")]
++    pub fn paint_surface(
++        &mut self,
++        bounds: Bounds<Pixels>,
++        frame: Arc<crate::VideoFrame>,
++        background: crate::VideoBackground<Pixels>,
++    ) {
++        use crate::{PaintSurface, VideoBackground};
++
++        self.invalidator.debug_assert_paint();
++
++        let bounds = self.snap_bounds(bounds);
++        let content_mask = self.snapped_content_mask();
++        self.next_frame.scene.insert_primitive(PaintSurface {
++            order: 0,
++            bounds,
++            content_mask,
++            frame,
++            background: Some(VideoBackground {
++                origin: background.origin.scale(self.scale_factor()),
++                first: background.first,
++                second: background.second,
++                square: background.square.scale(self.scale_factor()),
++            }),
++        });
++    }
++
++    /// The colors and alpha of `size` pixels of a video frame from `origin` on, row by row, as they are drawn
++    /// over this background when the frame is not scaled, or without one as they are in the frame, not
++    /// multiplied. What lies outside the frame is black. The background is measured in pixels from
++    /// `origin`. Waits for the GPU.
++    #[cfg(target_os = "linux")]
++    pub fn read_video_frame(
++        &self,
++        frame: Arc<crate::VideoFrame>,
++        origin: Point<i32>,
++        size: Size<DevicePixels>,
++        background: Option<crate::VideoBackground<ScaledPixels>>,
++    ) -> Result<Vec<[u8; 4]>> {
++        let whole = frame.size();
++        let surface = crate::PaintSurface {
++            order: 0,
++            bounds: Bounds {
++                origin: origin.map(|length| ScaledPixels(-length as f32)),
++                size: whole.map(|length| ScaledPixels(length as f32)),
++            },
++            content_mask: ContentMask {
++                bounds: Bounds {
++                    origin: Point::default(),
++                    size: size.map(|length| ScaledPixels(length.0 as f32)),
++                },
++            },
++            frame,
++            background,
++        };
++        self.platform_window.read_video_frame(&surface, size)
++    }
++
++    /// The device that draws this window, if it can decode video too. Another one takes its place when it is lost.
++    #[cfg(target_os = "linux")]
++    pub fn video_device(&self) -> Option<Arc<crate::VideoDevice>> {
++        self.platform_window.video_device()
++    }
++
+     /// Removes an image from the sprite atlas.
+     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+         self.image_atlas_cache.request_drop(
+diff --git a/gpui_renderer_wgpu/src/shaders.wgsl b/gpui_renderer_wgpu/src/shaders.wgsl
+index 8dd2d02..aceac1d 100644
+--- a/gpui_renderer_wgpu/src/shaders.wgsl
++++ b/gpui_renderer_wgpu/src/shaders.wgsl
+@@ -1465,19 +1465,31 @@ fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
+ struct SurfaceParams {
+     bounds: Bounds,
+     content_mask: Bounds,
++    to_rgb_r: vec4<f32>,
++    to_rgb_g: vec4<f32>,
++    to_rgb_b: vec4<f32>,
++    // Weights of the red and green channel: a two-byte sample is stored as (low, high).
++    // Then the same for the transparency.
++    sample_weights: vec4<f32>,
++    // Weights of all channels for the third plane, which may be in one texture with the second.
++    third_weights: vec4<f32>,
++    background_first: vec4<f32>,
++    background_second: vec4<f32>,
++    square: f32,
++    // 0: the picture is opaque, 1: its colors are multiplied by alpha, 2: they are not. 3 and 4: as 1 and 2, but
++    // its colors and alpha are wanted as they are, without the background.
++    alpha_mode: u32,
++    background_origin: vec2<f32>,
++    // Two rows: from a place in the shown picture to the one in the planes, from the middle.
++    to_stored: vec4<f32>,
+ }
+ 
+ @group(1) @binding(0) var<uniform> surface_locals: SurfaceParams;
+-@group(1) @binding(1) var t_y: texture_2d<f32>;
+-@group(1) @binding(2) var t_cb_cr: texture_2d<f32>;
+-@group(1) @binding(3) var s_surface: sampler;
+-
+-const ycbcr_to_RGB = mat4x4<f32>(
+-    vec4<f32>( 1.0000f,  1.0000f,  1.0000f, 0.0),
+-    vec4<f32>( 0.0000f, -0.3441f,  1.7720f, 0.0),
+-    vec4<f32>( 1.4020f, -0.7141f,  0.0000f, 0.0),
+-    vec4<f32>(-0.7010f,  0.5291f, -0.8860f, 1.0),
+-);
++@group(1) @binding(1) var t_plane_0: texture_2d<f32>;
++@group(1) @binding(2) var t_plane_1: texture_2d<f32>;
++@group(1) @binding(3) var t_plane_2: texture_2d<f32>;
++@group(1) @binding(4) var t_alpha: texture_2d<f32>;
++@group(1) @binding(5) var s_surface: sampler;
+ 
+ struct SurfaceVarying {
+     @builtin(position) position: vec4<f32>,
+@@ -1492,16 +1504,67 @@ fn vs_surface(@builtin(vertex_index) vertex_id: u32) -> SurfaceVarying {
+     let clipped = clip_to_mask(unit_vertex, surface_locals.bounds, surface_locals.content_mask);
+     out.position = to_device_position_impl(clipped.position);
+     // The whole texture is copied, so sample at the vertex's position within the unclipped bounds.
+-    out.texture_position = clipped.unit_vertex;
++    let shown = clipped.unit_vertex - 0.5;
++    let to_stored = surface_locals.to_stored;
++    out.texture_position = vec2<f32>(dot(to_stored.xy, shown), dot(to_stored.zw, shown)) + 0.5;
+     return out;
+ }
+ 
+-@fragment
+-fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
+-    let y_cb_cr = vec4<f32>(
+-        textureSampleLevel(t_y, s_surface, input.texture_position, 0.0).r,
+-        textureSampleLevel(t_cb_cr, s_surface, input.texture_position, 0.0).rg,
++fn surface_color(position: vec2<f32>) -> vec3<f32> {
++    let weights = surface_locals.sample_weights.xy;
++    let samples = vec4<f32>(
++        dot(textureSampleLevel(t_plane_0, s_surface, position, 0.0).rg, weights),
++        dot(textureSampleLevel(t_plane_1, s_surface, position, 0.0).rg, weights),
++        dot(textureSampleLevel(t_plane_2, s_surface, position, 0.0), surface_locals.third_weights),
+         1.0);
++    let rgb = vec3<f32>(
++        dot(samples, surface_locals.to_rgb_r),
++        dot(samples, surface_locals.to_rgb_g),
++        dot(samples, surface_locals.to_rgb_b));
++    return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
++}
++
++fn surface_alpha(position: vec2<f32>) -> f32 {
++    let sample = textureSampleLevel(t_alpha, s_surface, position, 0.0).rg;
++    return clamp(dot(sample, surface_locals.sample_weights.zw), 0.0, 1.0);
++}
++
++// Colors multiplied by alpha, and alpha. Multiplies before it blends neighbouring pixels: a transparent
++// one has a color too, which must not show at the edge.
++fn surface_multiplied(position: vec2<f32>) -> vec4<f32> {
++    let size = vec2<f32>(textureDimensions(t_plane_0));
++    let place = position * size - 0.5;
++    let first = floor(place);
++    let part = place - first;
++    var sum = vec4<f32>(0.0);
++    for (var i = 0u; i < 4u; i++) {
++        let step = vec2<f32>(f32(i & 1u), f32(i >> 1u));
++        let weights = mix(1.0 - part, part, step);
++        let center = (first + step + 0.5) / size;
++        let alpha = surface_alpha(center);
++        sum += weights.x * weights.y * vec4<f32>(surface_color(center) * alpha, alpha);
++    }
++    return sum;
++}
+ 
+-    return ycbcr_to_RGB * y_cb_cr;
++@fragment
++fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
++    if (surface_locals.alpha_mode == 0u) {
++        return vec4<f32>(surface_color(input.texture_position), 1.0);
++    }
++    if (surface_locals.alpha_mode >= 3u) {
++        let alpha = surface_alpha(input.texture_position);
++        let divisor = select(1.0, alpha, surface_locals.alpha_mode == 3u && alpha > 0.0);
++        return vec4<f32>(min(surface_color(input.texture_position) / divisor, vec3<f32>(1.0)), alpha);
++    }
++    var color: vec4<f32>;
++    if (surface_locals.alpha_mode == 1u) {
++        color = vec4<f32>(surface_color(input.texture_position), surface_alpha(input.texture_position));
++    } else {
++        color = surface_multiplied(input.texture_position);
++    }
++    let square = floor((input.position.xy - surface_locals.background_origin) / surface_locals.square);
++    let is_second = (i32(square.x) + i32(square.y)) % 2 != 0;
++    let background = select(surface_locals.background_first, surface_locals.background_second, is_second);
++    return vec4<f32>(min(color.rgb + background.rgb * (1.0 - color.a), vec3<f32>(1.0)), 1.0);
+ }
+diff --git a/gpui_renderer_wgpu/src/wgpu_renderer.rs b/gpui_renderer_wgpu/src/wgpu_renderer.rs
+index b25f2f4..8e19680 100644
+--- a/gpui_renderer_wgpu/src/wgpu_renderer.rs
++++ b/gpui_renderer_wgpu/src/wgpu_renderer.rs
+@@ -98,6 +98,15 @@ impl From<Bounds<ScaledPixels>> for PodBounds {
+ struct SurfaceParams {
+     bounds: PodBounds,
+     content_mask: PodBounds,
++    to_rgb: [[f32; 4]; 3],
++    sample_weights: [f32; 4],
++    third_weights: [f32; 4],
++    background_first: [f32; 4],
++    background_second: [f32; 4],
++    square: f32,
++    alpha_mode: u32,
++    background_origin: [f32; 2],
++    to_stored: [f32; 4],
+ }
+ 
+ #[repr(C)]
+@@ -131,7 +140,7 @@ struct WgpuPipelines {
+     mono_sprites: wgpu::RenderPipeline,
+     subpixel_sprites: Option<wgpu::RenderPipeline>,
+     poly_sprites: wgpu::RenderPipeline,
+-    #[allow(dead_code)]
++    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+     surfaces: wgpu::RenderPipeline,
+     premultiplied_alpha: bool,
+ }
+@@ -201,11 +210,111 @@ struct WgpuResources {
+     bind_group_layouts: WgpuBindGroupLayouts,
+     atlas_sampler: wgpu::Sampler,
+     atlas_texture_bind_groups: FxHashMap<AtlasTextureId, CachedTextureBindGroup>,
++    /// Textures of the video streams in the last scene, by stream id.
++    #[cfg(target_os = "linux")]
++    video_streams: FxHashMap<u64, VideoStreamResources>,
+     globals_buffer: wgpu::Buffer,
+     globals_bind_group: wgpu::BindGroup,
+     instance_data: InstanceData,
+ }
+ 
++#[cfg(target_os = "linux")]
++struct VideoStreamResources {
++    /// The three planes and the transparency.
++    textures: [wgpu::Texture; 4],
++    params: wgpu::Buffer,
++    bind_group: wgpu::BindGroup,
++    uploaded_frame: Option<u64>,
++}
++
++/// The two images that hold the planes of a frame that is on the GPU already.
++#[cfg(target_os = "linux")]
++fn video_image_sizes(frame: &gpui::VideoFrame) -> [(u32, u32, wgpu::TextureFormat); 2] {
++    let [first, second, _] = &frame.planes;
++    let formats = if frame.two_byte_samples {
++        [
++            wgpu::TextureFormat::Rg8Unorm,
++            wgpu::TextureFormat::Rgba8Unorm,
++        ]
++    } else {
++        [wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm]
++    };
++    [
++        (first.width, first.height, formats[0]),
++        (second.width, second.height, formats[1]),
++    ]
++}
++
++/// The planes that are uploaded, the transparency last.
++#[cfg(target_os = "linux")]
++fn video_planes(frame: &gpui::VideoFrame) -> impl Iterator<Item = &gpui::VideoPlane> {
++    frame
++        .planes
++        .iter()
++        .chain(frame.alpha.as_ref().map(|alpha| &alpha.plane))
++}
++
++/// The textures a frame needs. That of the transparency is there even when it is not used.
++#[cfg(target_os = "linux")]
++fn video_texture_sizes(frame: &gpui::VideoFrame) -> [(u32, u32, wgpu::TextureFormat); 4] {
++    let format = |two_byte_samples: bool| {
++        if two_byte_samples {
++            wgpu::TextureFormat::Rg8Unorm
++        } else {
++            wgpu::TextureFormat::R8Unorm
++        }
++    };
++    let of = |plane: &gpui::VideoPlane, two_byte_samples| {
++        (plane.width, plane.height, format(two_byte_samples))
++    };
++    if frame.images.is_some() {
++        return [(1, 1, format(false)); 4];
++    }
++    let [first, second, third] = &frame.planes;
++    [
++        of(first, frame.two_byte_samples),
++        of(second, frame.two_byte_samples),
++        of(third, frame.two_byte_samples),
++        frame.alpha.as_ref().map_or((1, 1, format(false)), |alpha| {
++            of(&alpha.plane, alpha.two_byte_samples)
++        }),
++    ]
++}
++
++#[cfg(target_os = "linux")]
++fn video_bind_group(
++    device: &wgpu::Device,
++    layout: &wgpu::BindGroupLayout,
++    sampler: &wgpu::Sampler,
++    params: &wgpu::Buffer,
++    textures: [&wgpu::Texture; 4],
++) -> wgpu::BindGroup {
++    let views =
++        textures.map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
++    let texture_entry = |binding: u32| wgpu::BindGroupEntry {
++        binding,
++        resource: wgpu::BindingResource::TextureView(&views[binding as usize - 1]),
++    };
++    device.create_bind_group(&wgpu::BindGroupDescriptor {
++        label: Some("video_bind_group"),
++        layout,
++        entries: &[
++            wgpu::BindGroupEntry {
++                binding: 0,
++                resource: params.as_entire_binding(),
++            },
++            texture_entry(1),
++            texture_entry(2),
++            texture_entry(3),
++            texture_entry(4),
++            wgpu::BindGroupEntry {
++                binding: 5,
++                resource: wgpu::BindingResource::Sampler(sampler),
++            },
++        ],
++    })
++}
++
+ struct CachedTextureBindGroup {
+     texture_generation: u64,
+     bind_group: wgpu::BindGroup,
+@@ -213,6 +322,8 @@ struct CachedTextureBindGroup {
+ 
+ struct WgpuRendererCore {
+     resources: WgpuResources,
++    #[cfg(target_os = "linux")]
++    video_device: Option<Arc<gpui::VideoDevice>>,
+     atlas: Arc<WgpuAtlas>,
+     gamma_offset: u64,
+     instance_data_capacity: u64,
+@@ -225,21 +336,29 @@ struct WgpuRendererCore {
+     transient_attachments: bool,
+     adapter_info: wgpu::AdapterInfo,
+     depth_texture: Option<DepthTexture>,
+-    /// Read by the headless renderer to create its render target.
+-    #[cfg(all(
+-        not(target_family = "wasm"),
+-        any(test, feature = "bench-support", feature = "test-support")
++    /// Read by the headless renderer to create its render target, and to read video frames back.
++    #[cfg(any(
++        target_os = "linux",
++        all(
++            not(target_family = "wasm"),
++            any(test, feature = "bench-support", feature = "test-support")
++        )
+     ))]
+     target_format: wgpu::TextureFormat,
+     max_texture_size: u32,
+ }
+ 
++#[cfg(target_os = "linux")]
++use crate::video_device::WindowSurface;
++#[cfg(not(target_os = "linux"))]
++type WindowSurface = wgpu::Surface<'static>;
++
+ /// GPU resources of a windowed renderer. A surface is only ever configured against the
+ /// device that owns `core`, so it cannot outlive it: there is no surface-only state.
+ enum RendererState {
+     /// Frames can be drawn.
+     Ready {
+-        surface: wgpu::Surface<'static>,
++        surface: WindowSurface,
+         core: WgpuRendererCore,
+     },
+     /// The native surface is gone (Android `TerminateWindow`, browser context loss) but
+@@ -496,6 +615,7 @@ impl WgpuRenderer {
+     ) -> anyhow::Result<Self> {
+         let (surface_config, transparent_alpha_mode, opaque_alpha_mode) =
+             Self::surface_configuration(&surface, &context.adapter, &context.device, &config)?;
++        let surface = WindowSurface::from(surface);
+         // Adapter selection configures the surface with this same configuration when it
+         // creates the context, so only configure it here when that did not happen.
+         if !surface_configured {
+@@ -527,6 +647,17 @@ impl WgpuRenderer {
+ }
+ 
+ impl WgpuRendererCore {
++    fn gpu_specs(&self) -> GpuSpecs {
++        let adapter_info = &self.adapter_info;
++        GpuSpecs {
++            is_software_emulated: adapter_info.device_type == wgpu::DeviceType::Cpu,
++            device_name: adapter_info.name.clone(),
++            driver_name: adapter_info.driver.clone(),
++            driver_info: adapter_info.driver_info.clone(),
++            max_texture_size: self.max_texture_size,
++        }
++    }
++
+     fn create_bind_group_layouts(
+         device: &wgpu::Device,
+         uses_texture_instance_data: bool,
+@@ -670,6 +801,26 @@ impl WgpuRendererCore {
+                 wgpu::BindGroupLayoutEntry {
+                     binding: 3,
+                     visibility: wgpu::ShaderStages::FRAGMENT,
++                    ty: wgpu::BindingType::Texture {
++                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
++                        view_dimension: wgpu::TextureViewDimension::D2,
++                        multisampled: false,
++                    },
++                    count: None,
++                },
++                wgpu::BindGroupLayoutEntry {
++                    binding: 4,
++                    visibility: wgpu::ShaderStages::FRAGMENT,
++                    ty: wgpu::BindingType::Texture {
++                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
++                        view_dimension: wgpu::TextureViewDimension::D2,
++                        multisampled: false,
++                    },
++                    count: None,
++                },
++                wgpu::BindGroupLayoutEntry {
++                    binding: 5,
++                    visibility: wgpu::ShaderStages::FRAGMENT,
+                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                     count: None,
+                 },
+@@ -978,7 +1129,11 @@ impl WgpuRendererCore {
+             &layouts.surfaces,
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+-            &[Some(color_target)],
++            // It mixes the background in by itself.
++            &[Some(wgpu::ColorTargetState {
++                blend: None,
++                ..color_target
++            })],
+             false,
+             &shader_module,
+         );
+@@ -1074,19 +1229,32 @@ impl WgpuRenderer {
+     /// Returns `None` once GPU resources have been released by `destroy` or a pending
+     /// device recovery.
+     pub fn gpu_specs(&self) -> Option<GpuSpecs> {
+-        let adapter_info = &self.core()?.adapter_info;
+-        Some(GpuSpecs {
+-            is_software_emulated: adapter_info.device_type == wgpu::DeviceType::Cpu,
+-            device_name: adapter_info.name.clone(),
+-            driver_name: adapter_info.driver.clone(),
+-            driver_info: adapter_info.driver_info.clone(),
+-        })
++        Some(self.core()?.gpu_specs())
+     }
+ 
+     pub fn max_texture_size(&self) -> u32 {
+         self.max_texture_size
+     }
+ 
++    /// Draws a video frame offscreen and returns the colors and alpha of an image of this size, row by row.
++    #[cfg(target_os = "linux")]
++    pub fn read_video_frame(
++        &mut self,
++        surface: &gpui::PaintSurface,
++        size: Size<DevicePixels>,
++    ) -> Result<Vec<[u8; 4]>> {
++        let RendererState::Ready { core, .. } = &mut self.state else {
++            anyhow::bail!("there is no surface to draw for");
++        };
++        core.read_video_frame(surface, size)
++    }
++
++    /// The device that draws, if it can decode video too.
++    #[cfg(target_os = "linux")]
++    pub fn video_device(&self) -> Option<Arc<gpui::VideoDevice>> {
++        self.core()?.video_device.clone()
++    }
++
+     pub fn draw(&mut self, scene: &Scene) -> bool {
+         #[cfg(target_family = "wasm")]
+         if self.device_lost() {
+@@ -1167,7 +1335,11 @@ impl WgpuRenderer {
+             return false;
+         }
+ 
+-        core.resources.queue.present(frame);
++        {
++            #[cfg(target_os = "linux")]
++            let _held = crate::video_device::hold_queues();
++            core.resources.queue.present(frame);
++        }
+         #[cfg(not(target_family = "wasm"))]
+         if core.atlas.take_dropped_textures() {
+             core.atlas.schedule_reclaim_poll();
+@@ -1278,6 +1450,8 @@ impl WgpuRendererCore {
+         let max_texture_size = device.limits().max_texture_dimension_2d;
+ 
+         Self {
++            #[cfg(target_os = "linux")]
++            video_device: crate::video_device::describe(&context.device).map(Arc::new),
+             resources: WgpuResources {
+                 device,
+                 queue,
+@@ -1285,6 +1459,8 @@ impl WgpuRendererCore {
+                 bind_group_layouts,
+                 atlas_sampler,
+                 atlas_texture_bind_groups: FxHashMap::default(),
++                #[cfg(target_os = "linux")]
++                video_streams: FxHashMap::default(),
+                 globals_buffer,
+                 globals_bind_group,
+                 instance_data,
+@@ -1301,9 +1477,12 @@ impl WgpuRendererCore {
+             transient_attachments: context.supports_transient_attachments(),
+             adapter_info: context.adapter.get_info(),
+             depth_texture: None,
+-            #[cfg(all(
+-                not(target_family = "wasm"),
+-                any(test, feature = "bench-support", feature = "test-support")
++            #[cfg(any(
++                target_os = "linux",
++                all(
++                    not(target_family = "wasm"),
++                    any(test, feature = "bench-support", feature = "test-support")
++                )
+             ))]
+             target_format,
+             max_texture_size,
+@@ -1369,6 +1548,8 @@ impl WgpuRendererCore {
+ 
+         self.record_frame(scene, target_view, size, clear_color, queries)
+             .inspect_err(|_| {
++                #[cfg(target_os = "linux")]
++                let _held = crate::video_device::hold_queues();
+                 // Queue writes are staged before encoding; flush them even if the frame fails.
+                 self.resources.queue.submit(std::iter::empty());
+             })
+@@ -1413,6 +1594,8 @@ impl WgpuRendererCore {
+             bytemuck::bytes_of(&globals),
+         );
+         self.prepare_texture_bind_groups(scene);
++        #[cfg(target_os = "linux")]
++        self.prepare_video_streams(scene);
+         self.ensure_depth_texture(size);
+         let depth_view = &self
+             .depth_texture
+@@ -1557,8 +1740,22 @@ impl WgpuRendererCore {
+                             &mut pass,
+                         )?;
+                     }
+-                    // Surfaces are macOS-only for video playback and are not
+-                    // implemented by the WGPU renderer.
++                    #[cfg(target_os = "linux")]
++                    PrimitiveBatch::Surfaces(range) => {
++                        pass.set_pipeline(&self.resources().pipelines.surfaces);
++                        for surface in &scene.surfaces[range] {
++                            let stream = self
++                                .resources()
++                                .video_streams
++                                .get(&surface.frame.stream_id);
++                            if let Some(stream) = stream {
++                                pass.set_bind_group(1, &stream.bind_group, &[]);
++                                pass.draw(0..4, 0..1);
++                            }
++                        }
++                    }
++                    // Surfaces carry video frames only on macOS and Linux.
++                    #[cfg(not(target_os = "linux"))]
+                     PrimitiveBatch::Surfaces(_surfaces) => {}
+                     // Native views are only composited by the Metal renderer.
+                     PrimitiveBatch::NativeViews(_) => {}
+@@ -1569,9 +1766,10 @@ impl WgpuRendererCore {
+             }
+         }
+ 
+-        self.resources()
+-            .queue
+-            .submit(std::iter::once(encoder.finish()));
++        let commands = encoder.finish();
++        #[cfg(target_os = "linux")]
++        let _held = crate::video_device::hold_queues();
++        self.resources().queue.submit(std::iter::once(commands));
+         Ok(())
+     }
+ 
+@@ -1721,6 +1919,321 @@ impl WgpuRendererCore {
+         }
+     }
+ 
++    /// Uploads new video frames and the parameters each stream is drawn with.
++    ///
++    /// A stream is drawn at most once per scene, so its parameters live next to its textures.
++    #[cfg(target_os = "linux")]
++    fn prepare_video_streams(&mut self, scene: &Scene) {
++        self.resources
++            .video_streams
++            .retain(|id, _| scene.surfaces.iter().any(|s| s.frame.stream_id == *id));
++
++        for surface in &scene.surfaces {
++            self.prepare_video_stream(surface);
++        }
++    }
++
++    #[cfg(target_os = "linux")]
++    fn prepare_video_stream(&mut self, surface: &gpui::PaintSurface) {
++        let frame = &surface.frame;
++        if video_planes(frame).any(|plane| {
++            plane.width.max(plane.height) > self.max_texture_size
++                || plane.width.min(plane.height) == 0
++        }) {
++            log::error!("video frame does not fit a texture: {frame:?}");
++            self.resources.video_streams.remove(&frame.stream_id);
++            return;
++        }
++        let sizes = video_texture_sizes(frame);
++        let matches = |stream: &VideoStreamResources| {
++            stream.textures.iter().zip(&sizes).all(|(texture, size)| {
++                (texture.width(), texture.height(), texture.format()) == *size
++            })
++        };
++        if !self
++            .resources
++            .video_streams
++            .get(&frame.stream_id)
++            .is_some_and(matches)
++        {
++            let stream = self.create_video_stream(sizes);
++            self.resources.video_streams.insert(frame.stream_id, stream);
++        }
++
++        let resources = &mut self.resources;
++        let Some(stream) = resources.video_streams.get_mut(&frame.stream_id) else {
++            return;
++        };
++        if stream.uploaded_frame != Some(frame.frame_id)
++            && let Some(images) = &frame.images
++        {
++            let sizes = video_image_sizes(frame);
++            let Some([first, colors]) =
++                crate::video_device::textures(&resources.device, &**images, sizes)
++            else {
++                log::error!("video frame is on another device: {frame:?}");
++                resources.video_streams.remove(&frame.stream_id);
++                return;
++            };
++            stream.bind_group = video_bind_group(
++                &resources.device,
++                &resources.bind_group_layouts.surfaces,
++                &resources.atlas_sampler,
++                &stream.params,
++                [first, colors, colors, &stream.textures[3]],
++            );
++            stream.uploaded_frame = Some(frame.frame_id);
++        } else if stream.uploaded_frame != Some(frame.frame_id) {
++            for (texture, plane) in stream.textures.iter().zip(video_planes(frame)) {
++                resources.queue.write_texture(
++                    texture.as_image_copy(),
++                    (*plane.data).as_ref(),
++                    wgpu::TexelCopyBufferLayout {
++                        offset: 0,
++                        bytes_per_row: Some(plane.bytes_per_row),
++                        rows_per_image: None,
++                    },
++                    texture.size(),
++                );
++            }
++            stream.uploaded_frame = Some(frame.frame_id);
++        }
++        // A channel holds byte / 255; a two-byte sample is (low + 256 * high) / 65535.
++        let weights = |two_byte_samples: bool, scale: f32| {
++            if two_byte_samples {
++                [scale / 257.0, scale * 256.0 / 257.0]
++            } else {
++                [scale, 0.0]
++            }
++        };
++        let [low, high] = weights(frame.two_byte_samples, frame.sample_scale);
++        let [alpha_low, alpha_high] = frame.alpha.as_ref().map_or([0.0; 2], |alpha| {
++            weights(alpha.two_byte_samples, alpha.sample_scale)
++        });
++        let background = surface.background.unwrap_or_default();
++        let color = |color: gpui::Rgba| [color.r, color.g, color.b, color.a];
++        let params = SurfaceParams {
++            bounds: surface.bounds.into(),
++            content_mask: surface.content_mask.bounds.into(),
++            to_rgb: frame.to_rgb,
++            sample_weights: [low, high, alpha_low, alpha_high],
++            third_weights: match (&frame.images, frame.two_byte_samples) {
++                (None, _) => [low, high, 0.0, 0.0],
++                (Some(_), false) => [0.0, low, 0.0, 0.0],
++                (Some(_), true) => [0.0, 0.0, low, high],
++            },
++            background_first: color(background.first),
++            background_second: color(background.second),
++            square: background.square.0,
++            alpha_mode: match (&frame.alpha, &surface.background) {
++                (None, _) => 0,
++                (Some(alpha), Some(_)) if alpha.is_premultiplied => 1,
++                (Some(_), Some(_)) => 2,
++                (Some(alpha), None) if alpha.is_premultiplied => 3,
++                (Some(_), None) => 4,
++            },
++            background_origin: [background.origin.x.0, background.origin.y.0],
++            to_stored: bytemuck::cast(frame.to_stored),
++        };
++        resources
++            .queue
++            .write_buffer(&stream.params, 0, bytemuck::bytes_of(&params));
++    }
++
++    /// Draws a video frame alone, with the pipeline that draws it in a scene, and reads the colors back.
++    #[cfg(target_os = "linux")]
++    fn read_video_frame(
++        &mut self,
++        surface: &gpui::PaintSurface,
++        size: Size<DevicePixels>,
++    ) -> Result<Vec<[u8; 4]>> {
++        self.prepare_video_stream(surface);
++        let resources = &self.resources;
++        let device = &resources.device;
++        let stream = resources
++            .video_streams
++            .get(&surface.frame.stream_id)
++            .context("the video frame is not on the GPU")?;
++        // The next scene writes its own.
++        let globals = GlobalParams {
++            viewport_size: [size.width.0 as f32, size.height.0 as f32],
++            path_paint_base: 0,
++            path_curve_base: 0,
++            depth_scale: 0.0,
++            quad_count: 0,
++            premultiplied_alpha: resources.pipelines.premultiplied_alpha as u32,
++            pad: 0,
++        };
++        resources
++            .queue
++            .write_buffer(&resources.globals_buffer, 0, bytemuck::bytes_of(&globals));
++        let extent = wgpu::Extent3d {
++            width: size.width.0 as u32,
++            height: size.height.0 as u32,
++            depth_or_array_layers: 1,
++        };
++        let create_texture = |format, usage| {
++            device.create_texture(&wgpu::TextureDescriptor {
++                label: Some("video_readback"),
++                size: extent,
++                mip_level_count: 1,
++                sample_count: 1,
++                dimension: wgpu::TextureDimension::D2,
++                format,
++                usage,
++                view_formats: &[],
++                texture_binding_view_dimension: None,
++            })
++        };
++        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
++        let color = create_texture(
++            self.target_format,
++            attachment | wgpu::TextureUsages::COPY_SRC,
++        );
++        let depth = create_texture(DEPTH_FORMAT, attachment);
++        let view =
++            |texture: &wgpu::Texture| texture.create_view(&wgpu::TextureViewDescriptor::default());
++        let bytes_per_row =
++            (extent.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
++        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
++            label: Some("video_readback"),
++            size: u64::from(bytes_per_row * extent.height),
++            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
++            mapped_at_creation: false,
++        });
++        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
++            label: Some("video_readback"),
++        });
++        {
++            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
++                label: Some("video_readback"),
++                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
++                    view: &view(&color),
++                    resolve_target: None,
++                    ops: wgpu::Operations {
++                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
++                        store: wgpu::StoreOp::Store,
++                    },
++                    depth_slice: None,
++                })],
++                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
++                    view: &view(&depth),
++                    depth_ops: Some(wgpu::Operations {
++                        load: wgpu::LoadOp::Clear(0.0),
++                        store: wgpu::StoreOp::Discard,
++                    }),
++                    stencil_ops: None,
++                }),
++                ..Default::default()
++            });
++            pass.set_viewport(
++                0.0,
++                0.0,
++                extent.width as f32,
++                extent.height as f32,
++                1.0,
++                1.0,
++            );
++            pass.set_bind_group(0, &resources.globals_bind_group, &[]);
++            pass.set_pipeline(&resources.pipelines.surfaces);
++            pass.set_bind_group(1, &stream.bind_group, &[]);
++            pass.draw(0..4, 0..1);
++        }
++        encoder.copy_texture_to_buffer(
++            color.as_image_copy(),
++            wgpu::TexelCopyBufferInfo {
++                buffer: &buffer,
++                layout: wgpu::TexelCopyBufferLayout {
++                    offset: 0,
++                    bytes_per_row: Some(bytes_per_row),
++                    rows_per_image: None,
++                },
++            },
++            extent,
++        );
++        let commands = encoder.finish();
++        let held = crate::video_device::hold_queues();
++        let submission = resources
++            .queue
++            .submit(std::iter::once(commands))
++            .context("video readback submission did not start")?;
++        drop(held);
++        let (sender, receiver) = std::sync::mpsc::channel();
++        buffer
++            .slice(..)
++            .map_async(wgpu::MapMode::Read, move |result| {
++                sender.send(result).ok();
++            });
++        device
++            .poll(wgpu::PollType::Wait {
++                submission_index: Some(submission),
++                timeout: Some(std::time::Duration::from_secs(5)),
++            })
++            .context("waiting for the video readback")?;
++        // Another thread may have polled the device and be about to send it.
++        receiver
++            .recv_timeout(std::time::Duration::from_secs(5))
++            .context("receiving the video readback")?
++            .context("mapping the video readback")?;
++        let mapped = buffer.slice(..).get_mapped_range()?;
++        let is_bgra = matches!(
++            self.target_format,
++            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
++        );
++        let rows = mapped.chunks_exact(bytes_per_row as usize);
++        let pixels = rows.flat_map(|row| row.chunks_exact(4).take(extent.width as usize));
++        let color = |pixel: &[u8]| match is_bgra {
++            true => [pixel[2], pixel[1], pixel[0], pixel[3]],
++            false => [pixel[0], pixel[1], pixel[2], pixel[3]],
++        };
++        Ok(pixels.map(color).collect())
++    }
++
++    #[cfg(target_os = "linux")]
++    fn create_video_stream(
++        &self,
++        sizes: [(u32, u32, wgpu::TextureFormat); 4],
++    ) -> VideoStreamResources {
++        let resources = &self.resources;
++        let device = &resources.device;
++        let textures = sizes.map(|(width, height, format)| {
++            device.create_texture(&wgpu::TextureDescriptor {
++                label: Some("video_plane"),
++                size: wgpu::Extent3d {
++                    width,
++                    height,
++                    depth_or_array_layers: 1,
++                },
++                mip_level_count: 1,
++                sample_count: 1,
++                dimension: wgpu::TextureDimension::D2,
++                format,
++                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
++                view_formats: &[],
++                texture_binding_view_dimension: None,
++            })
++        });
++        let params = device.create_buffer(&wgpu::BufferDescriptor {
++            label: Some("video_params"),
++            size: std::mem::size_of::<SurfaceParams>() as u64,
++            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
++            mapped_at_creation: false,
++        });
++        let bind_group = video_bind_group(
++            device,
++            &resources.bind_group_layouts.surfaces,
++            &resources.atlas_sampler,
++            &params,
++            textures.each_ref(),
++        );
++        VideoStreamResources {
++            textures,
++            params,
++            bind_group,
++            uploaded_frame: None,
++        }
++    }
++
+     fn draw_instances(
+         &self,
+         instances: &InstanceBinding,
+@@ -2123,7 +2636,7 @@ impl WgpuRenderer {
+             .window_handle()
+             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
+ 
+-        let surface = create_surface(instance, window_handle.as_raw())?;
++        let surface = WindowSurface::from(create_surface(instance, window_handle.as_raw())?);
+ 
+         let width = (config.size.width.0 as u32).max(1);
+         let height = (config.size.height.0 as u32).max(1);
+@@ -2777,10 +3290,28 @@ impl gpui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
+         self.render(scene, size, true)
+     }
+ 
++    #[cfg(target_os = "linux")]
++    fn read_video_frame(
++        &mut self,
++        surface: &gpui::PaintSurface,
++        size: Size<DevicePixels>,
++    ) -> anyhow::Result<Vec<[u8; 4]>> {
++        self.core.read_video_frame(surface, size)
++    }
++
++    #[cfg(target_os = "linux")]
++    fn video_device(&self) -> Option<Arc<gpui::VideoDevice>> {
++        self.core.video_device.clone()
++    }
++
+     fn sprite_atlas(&self) -> Arc<dyn gpui::PlatformAtlas> {
+         self.core.atlas.clone()
+     }
+ 
++    fn gpu_specs(&self) -> Option<GpuSpecs> {
++        Some(self.core.gpu_specs())
++    }
++
+     #[cfg(feature = "bench-support")]
+     fn take_gpu_stats(&mut self) -> anyhow::Result<gpui::GpuStats> {
+         let Some(profiler) = &mut self.gpu_frame_profiler else {
+diff --git a/gpui_platform_linux/src/linux/wayland/window.rs b/gpui_platform_linux/src/linux/wayland/window.rs
+index d3df641..90dd0ee 100644
+--- a/gpui_platform_linux/src/linux/wayland/window.rs
++++ b/gpui_platform_linux/src/linux/wayland/window.rs
+@@ -2117,6 +2117,21 @@ impl PlatformWindow for WaylandWindow {
+         self.0.schedule_frame();
+     }
+ 
++    fn read_video_frame(
++        &self,
++        surface: &gpui::PaintSurface,
++        size: Size<DevicePixels>,
++    ) -> anyhow::Result<Vec<[u8; 4]>> {
++        match &mut self.borrow_mut().renderer {
++            Some(renderer) => renderer.read_video_frame(surface, size),
++            None => anyhow::bail!("the window is closed"),
++        }
++    }
++
++    fn video_device(&self) -> Option<Arc<gpui::VideoDevice>> {
++        self.borrow().renderer.as_ref()?.video_device()
++    }
++
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+         self.borrow()
+             .renderer
+diff --git a/gpui_platform_linux/src/linux/x11/window.rs b/gpui_platform_linux/src/linux/x11/window.rs
+index f86d609..14a5b4e 100644
+--- a/gpui_platform_linux/src/linux/x11/window.rs
++++ b/gpui_platform_linux/src/linux/x11/window.rs
+@@ -1812,6 +1812,21 @@ impl PlatformWindow for X11Window {
+         }
+     }
+ 
++    fn read_video_frame(
++        &self,
++        surface: &gpui::PaintSurface,
++        size: Size<DevicePixels>,
++    ) -> anyhow::Result<Vec<[u8; 4]>> {
++        match &mut self.0.state.borrow_mut().renderer {
++            Some(renderer) => renderer.read_video_frame(surface, size),
++            None => anyhow::bail!("the window is closed"),
++        }
++    }
++
++    fn video_device(&self) -> Option<Arc<gpui::VideoDevice>> {
++        self.0.state.borrow().renderer.as_ref()?.video_device()
++    }
++
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+         self.0
+             .state
+diff --git a/gpui_renderer_wgpu/Cargo.toml b/gpui_renderer_wgpu/Cargo.toml
+index 6d39194..59509b7 100644
+--- a/gpui_renderer_wgpu/Cargo.toml
++++ b/gpui_renderer_wgpu/Cargo.toml
+@@ -176,6 +176,10 @@ features = [
+ ]
+ default-features = false
+ 
++[target.'cfg(target_os = "linux")'.dependencies.ash]
++version = "0.38.0"
++default-features = false
++
+ [target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies.wgpu]
+ version = "31.0.1"
+ default-features = true
+diff --git a/gpui_renderer_wgpu/src/gpui_renderer_wgpu.rs b/gpui_renderer_wgpu/src/gpui_renderer_wgpu.rs
+index 29a79af..10220f5 100644
+--- a/gpui_renderer_wgpu/src/gpui_renderer_wgpu.rs
++++ b/gpui_renderer_wgpu/src/gpui_renderer_wgpu.rs
+@@ -1,4 +1,6 @@
+ mod cosmic_text_system;
++#[cfg(target_os = "linux")]
++mod video_device;
+ mod wgpu_atlas;
+ mod wgpu_context;
+ mod wgpu_renderer;
+diff --git a/gpui_renderer_wgpu/src/wgpu_context.rs b/gpui_renderer_wgpu/src/wgpu_context.rs
+index a8642f8..7783864 100644
+--- a/gpui_renderer_wgpu/src/wgpu_context.rs
++++ b/gpui_renderer_wgpu/src/wgpu_context.rs
+@@ -467,18 +467,26 @@ impl WgpuContext {
+             .using_resolution(adapter.limits())
+             .using_alignment(adapter.limits());
+ 
+-        let (device, queue) = adapter
+-            .request_device(&wgpu::DeviceDescriptor {
+-                label: Some("gpui_device"),
+-                required_features,
+-                required_limits,
+-                memory_hints: wgpu::MemoryHints::MemoryUsage,
+-                trace: wgpu::Trace::Off,
+-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+-                default_queue: wgpu::QueueDescriptor::default(),
+-            })
+-            .await
+-            .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
++        let descriptor = wgpu::DeviceDescriptor {
++            label: Some("gpui_device"),
++            required_features,
++            required_limits,
++            memory_hints: wgpu::MemoryHints::MemoryUsage,
++            trace: wgpu::Trace::Off,
++            experimental_features: wgpu::ExperimentalFeatures::disabled(),
++            default_queue: wgpu::QueueDescriptor::default(),
++        };
++        #[cfg(target_os = "linux")]
++        let with_video = crate::video_device::request_device(adapter, &descriptor);
++        #[cfg(not(target_os = "linux"))]
++        let with_video = None;
++        let (device, queue) = match with_video {
++            Some(opened) => opened,
++            None => adapter
++                .request_device(&descriptor)
++                .await
++                .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?,
++        };
+ 
+         Ok((
+             device,
+diff --git a/gpui_renderer_wgpu/src/video_device.rs b/gpui_renderer_wgpu/src/video_device.rs
+new file mode 100644
+index 0000000..d75652c
+--- /dev/null
++++ b/gpui_renderer_wgpu/src/video_device.rs
+@@ -0,0 +1,283 @@
++//! A device that decodes video next to drawing, and textures made of what is decoded.
++
++use ash::{khr, vk, vk::Handle};
++use gpui::{VideoDevice, VideoImages};
++use parking_lot::{Mutex, MutexGuard};
++use std::{any::Any, ffi::CStr, mem::ManuallyDrop, sync::Arc};
++use wgpu::hal::{self, vulkan};
++
++/// Not in ash yet.
++const DECODE_VP9: &CStr = c"VK_KHR_video_decode_vp9";
++/// Nothing is decoded without these.
++const NEEDED: [&CStr; 3] = [
++    khr::video_queue::NAME,
++    khr::video_decode_queue::NAME,
++    khr::video_maintenance1::NAME,
++];
++const CODECS: [&CStr; 4] = [
++    khr::video_decode_h264::NAME,
++    khr::video_decode_h265::NAME,
++    khr::video_decode_av1::NAME,
++    DECODE_VP9,
++];
++
++/// Also not in ash yet.
++#[repr(C)]
++struct DecodeVp9Features {
++    s_type: vk::StructureType,
++    p_next: *mut std::ffi::c_void,
++    video_decode_vp9: vk::Bool32,
++}
++
++unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for DecodeVp9Features {}
++unsafe impl vk::ExtendsDeviceCreateInfo for DecodeVp9Features {}
++
++/// Held during each use of a queue of the device, and while a surface waits for all of them. Vulkan lets several
++/// queues be used at once, but the driver of NVIDIA then mixes up their work now and then.
++static QUEUES: Mutex<()> = Mutex::new(());
++
++extern "C" fn lock_queues() {
++    std::mem::forget(QUEUES.lock());
++}
++
++extern "C" fn unlock_queues() {
++    // SAFETY: called only after `lock_queues`, by the same thread.
++    unsafe { QUEUES.force_unlock() }
++}
++
++/// Keeps everybody else from the queues of the device.
++pub(crate) fn hold_queues() -> MutexGuard<'static, ()> {
++    QUEUES.lock()
++}
++
++/// The surface of a window. Before it changes it waits for the whole device, during which nobody may use a queue.
++pub(crate) struct WindowSurface(ManuallyDrop<wgpu::Surface<'static>>);
++
++impl From<wgpu::Surface<'static>> for WindowSurface {
++    fn from(surface: wgpu::Surface<'static>) -> Self {
++        Self(ManuallyDrop::new(surface))
++    }
++}
++
++impl WindowSurface {
++    pub fn configure(&self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
++        let _held = hold_queues();
++        self.0.configure(device, config);
++    }
++
++    pub fn get_current_texture(&self) -> wgpu::CurrentSurfaceTexture {
++        self.0.get_current_texture()
++    }
++}
++
++impl Drop for WindowSurface {
++    fn drop(&mut self) {
++        let _held = hold_queues();
++        // SAFETY: it is not used after this.
++        unsafe { ManuallyDrop::drop(&mut self.0) }
++    }
++}
++
++/// The families for decoding and for copying what is decoded, each with one queue, as `VideoDevice` lists them.
++/// wgpu has the first queue of the first family.
++fn queue_families(instance: &ash::Instance, device: vk::PhysicalDevice) -> Option<Vec<[u32; 3]>> {
++    let families = unsafe { instance.get_physical_device_queue_family_properties(device) };
++    let find = |flag: vk::QueueFlags| {
++        let is_right = |family: &vk::QueueFamilyProperties| family.queue_flags.contains(flag);
++        let index = families.iter().skip(1).position(is_right)? + 1;
++        Some([index as u32, 1, families[index].queue_flags.as_raw()])
++    };
++    let (decode, compute) = (
++        find(vk::QueueFlags::VIDEO_DECODE_KHR)?,
++        find(vk::QueueFlags::COMPUTE)?,
++    );
++    Some(if decode[0] == compute[0] {
++        vec![decode]
++    } else {
++        vec![decode, compute]
++    })
++}
++
++/// Makes a device that can decode video too. `None` when the GPU cannot, or not with the queues it has.
++pub(crate) fn request_device(
++    adapter: &wgpu::Adapter,
++    descriptor: &wgpu::DeviceDescriptor<'_>,
++) -> Option<(wgpu::Device, wgpu::Queue)> {
++    let mut descriptor = descriptor.clone();
++    // Turns on what images with several planes need.
++    descriptor.required_features |= wgpu::Features::TEXTURE_FORMAT_NV12;
++    if !adapter.features().contains(descriptor.required_features) {
++        return None;
++    }
++    let opened = {
++        let adapter = unsafe { adapter.as_hal::<vulkan::Api>() }?;
++        let (instance, device) = (
++            adapter.shared_instance().raw_instance(),
++            adapter.raw_physical_device(),
++        );
++        let families = queue_families(instance, device)?;
++        let properties = unsafe { instance.get_physical_device_properties(device) };
++        let known = unsafe { instance.enumerate_device_extension_properties(device) }.ok()?;
++        let has = |name: &CStr| {
++            known
++                .iter()
++                .any(|known| known.extension_name_as_c_str() == Ok(name))
++        };
++        let codecs: Vec<&'static CStr> = CODECS.into_iter().filter(|name| has(name)).collect();
++        if properties.api_version < vk::API_VERSION_1_3
++            || !NEEDED.into_iter().all(has)
++            || codecs.is_empty()
++        {
++            return None;
++        }
++
++        let mut synchronization = vk::PhysicalDeviceSynchronization2Features::default();
++        let mut maintenance = vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::default();
++        let mut vp9 = DecodeVp9Features {
++            s_type: vk::StructureType::from_raw(1_000_514_000),
++            p_next: std::ptr::null_mut(),
++            video_decode_vp9: vk::FALSE,
++        };
++        let has_vp9 = codecs.contains(&DECODE_VP9);
++        let mut features = vk::PhysicalDeviceFeatures2::default()
++            .push_next(&mut synchronization)
++            .push_next(&mut maintenance);
++        if has_vp9 {
++            features = features.push_next(&mut vp9);
++        }
++        unsafe { instance.get_physical_device_features2(device, &mut features) };
++        if synchronization.synchronization2 == vk::FALSE
++            || maintenance.video_maintenance1 == vk::FALSE
++        {
++            return None;
++        }
++        // They pointed at each other.
++        synchronization.p_next = std::ptr::null_mut();
++        maintenance.p_next = std::ptr::null_mut();
++        vp9.p_next = std::ptr::null_mut();
++
++        let (synchronization, maintenance, vp9) = (&mut synchronization, &mut maintenance, &mut vp9);
++        let callback: Box<vulkan::CreateDeviceCallback<'_>> = Box::new(move |arguments| {
++            arguments.extensions.extend(NEEDED.into_iter().chain(codecs));
++            arguments
++                .queue_create_infos
++                .extend(families.iter().map(|[index, ..]| {
++                    vk::DeviceQueueCreateInfo::default()
++                        .queue_family_index(*index)
++                        .queue_priorities(&[1.0])
++                }));
++            let mut info = std::mem::take(arguments.create_info)
++                .push_next(synchronization)
++                .push_next(maintenance);
++            if has_vp9 {
++                info = info.push_next(vp9);
++            }
++            *arguments.create_info = info;
++        });
++        // SAFETY: everything that is added is supported.
++        let opened = unsafe {
++            adapter.open_with_callback(
++                descriptor.required_features,
++                &descriptor.required_limits,
++                &descriptor.memory_hints,
++                Some(callback),
++            )
++        };
++        opened
++            .inspect_err(|error| log::warn!("No device for drawing and video: {error}"))
++            .ok()?
++    };
++    // SAFETY: the device was opened with the same features and limits.
++    unsafe { adapter.create_device_from_hal(opened, &descriptor) }
++        .inspect_err(|error| log::warn!("No device for drawing and video: {error}"))
++        .ok()
++}
++
++/// The raw side of a device from `request_device`, `None` for any other.
++pub(crate) fn describe(device: &wgpu::Device) -> Option<VideoDevice> {
++    let raw = unsafe { device.as_hal::<vulkan::Api>() }?;
++    let extensions = raw.enabled_device_extensions();
++    if !NEEDED.iter().all(|name| extensions.contains(name)) {
++        return None;
++    }
++    let shared = raw.shared_instance();
++    let instance = shared.raw_instance();
++    Some(VideoDevice {
++        get_instance_proc_addr: shared.entry().static_fn().get_instance_proc_addr as *const _,
++        instance: instance.handle().as_raw(),
++        physical_device: raw.raw_physical_device().as_raw(),
++        device: raw.raw_device().handle().as_raw(),
++        queue_families: queue_families(instance, raw.raw_physical_device())?,
++        extensions: extensions.to_vec(),
++        lock_queues,
++        unlock_queues,
++        owner: Arc::new(device.clone()),
++    })
++}
++
++/// The images of a frame as textures of these sizes and formats. `None` when they are on another device.
++pub(crate) fn textures<'a>(
++    device: &wgpu::Device,
++    images: &'a dyn VideoImages,
++    sizes: [(u32, u32, wgpu::TextureFormat); 2],
++) -> Option<&'a [wgpu::Texture; 2]> {
++    let raw = unsafe { device.as_hal::<vulkan::Api>() }?;
++    if raw.raw_device().handle().as_raw() != images.device() {
++        return None;
++    }
++    let handles = images.images();
++    let prepared = images.prepared().get_or_init(|| {
++        let textures: [wgpu::Texture; 2] = std::array::from_fn(|index| {
++            let (width, height, format) = sizes[index];
++            let size = wgpu::Extent3d {
++                width,
++                height,
++                depth_or_array_layers: 1,
++            };
++            // wgpu lets go of a texture when the GPU has finished with it.
++            let memory = images.memory();
++            let done: hal::DropCallback = Box::new(move || drop::<Arc<dyn Any + Send + Sync>>(memory));
++            let texture = unsafe {
++                raw.texture_from_raw(
++                    vk::Image::from_raw(handles[index]),
++                    &hal::TextureDescriptor {
++                        label: None,
++                        size,
++                        mip_level_count: 1,
++                        sample_count: 1,
++                        dimension: wgpu::TextureDimension::D2,
++                        format,
++                        usage: wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COPY_DST,
++                        memory_flags: hal::MemoryFlags::empty(),
++                        view_formats: Vec::new(),
++                        texture_binding_view_dimension: None,
++                    },
++                    Some(done),
++                    vulkan::TextureMemory::External,
++                )
++            };
++            let descriptor = wgpu::TextureDescriptor {
++                label: Some("video_image"),
++                size,
++                mip_level_count: 1,
++                sample_count: 1,
++                dimension: wgpu::TextureDimension::D2,
++                format,
++                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
++                view_formats: &[],
++                texture_binding_view_dimension: None,
++            };
++            // SAFETY: a copy has filled the image, it is in the layout for that.
++            unsafe {
++                device.create_texture_from_hal::<vulkan::Api>(
++                    texture,
++                    &descriptor,
++                    wgpu::TextureUses::COPY_DST,
++                    true,
++                )
++            }
++        });
++        Box::new(textures)
++    });
++    prepared.downcast_ref()
++}
