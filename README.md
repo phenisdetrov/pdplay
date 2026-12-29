@@ -38,7 +38,7 @@ PDplay is a viewer for video, audio and images. It is written in Rust and runs o
 
 ## Installation
 
-The `pdplay` binary is available in the [latest release](../../releases/latest).
+The [latest release](../../releases/latest) contains `pdplay__linux64.zip` with a single file, the `pdplay` binary.
 
 Requirements:
 
@@ -55,6 +55,7 @@ sudo pacman -S --needed alsa-lib libxcb libxkbcommon libxkbcommon-x11 vulkan-icd
 The binary can be placed in any directory listed in `PATH`, e.g. `~/.local/bin`:
 
 ```bash
+unzip pdplay__linux64.zip
 mkdir -p ~/.local/bin
 install -m 755 pdplay ~/.local/bin/
 ```
