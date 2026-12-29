@@ -101,6 +101,11 @@ fn i__player_is_on_its_default_keys() {
         assert_eq!((square(0.0), square(1.0)), background);
         app.key("b");
     }
+    let smooth = app.shot();
+    for is_smooth in [false, true] {
+        app.key("x");
+        assert_eq!(app.shot().is_same(&smooth, smooth.whole()), is_smooth);
+    }
 
     let folder = Folder::new();
     ["1.mp4", "2.mp4"].iter().for_each(|name| folder.copy(VIDEO, name));

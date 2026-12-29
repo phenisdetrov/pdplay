@@ -109,7 +109,8 @@ struct SurfaceParams {
     to_stored: [f32; 4],
     part: [f32; 4],
     is_smoothed: u32,
-    _pad: [u32; 3],
+    is_pixelated: u32,
+    _pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -2042,7 +2043,8 @@ impl WgpuRendererCore {
                 [origin.x, origin.y, size.width, size.height]
             },
             is_smoothed: frame.is_smoothed.into(),
-            _pad: [0; 3],
+            is_pixelated: surface.is_pixelated.into(),
+            _pad: [0; 2],
         };
         resources
             .queue

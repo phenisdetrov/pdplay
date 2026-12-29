@@ -6085,6 +6085,7 @@ impl Window {
 
     /// Paint a video frame over a background into the scene for the next frame at the current z-index.
     /// `part` is what of the frame, as it is shown, fills the bounds: from 0 to 1 for the whole.
+    /// With `is_pixelated` a pixel of the frame that is drawn larger than one of the screen has one color all over.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
     #[cfg(target_os = "linux")]
@@ -6093,6 +6094,7 @@ impl Window {
         bounds: Bounds<Pixels>,
         frame: Arc<crate::VideoFrame>,
         part: Bounds<f32>,
+        is_pixelated: bool,
         background: crate::VideoBackground<Pixels>,
     ) {
         use crate::{PaintSurface, VideoBackground};
@@ -6107,6 +6109,7 @@ impl Window {
             content_mask,
             frame,
             part,
+            is_pixelated,
             background: Some(VideoBackground {
                 origin: background.origin.scale(self.scale_factor()),
                 first: background.first,
@@ -6143,6 +6146,7 @@ impl Window {
             },
             frame,
             part: Bounds::new(Point::default(), crate::size(1.0, 1.0)),
+            is_pixelated: false,
             background,
         };
         self.platform_window.read_video_frame(&surface, size)

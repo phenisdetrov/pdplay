@@ -1178,6 +1178,9 @@ pub struct PaintSurface {
     /// What of the frame, as it is shown, fills the bounds, from 0 to 1.
     pub part: Bounds<f32>,
     #[cfg(target_os = "linux")]
+    /// Whether a pixel of the frame that is drawn larger than one of the screen has one color all over.
+    pub is_pixelated: bool,
+    #[cfg(target_os = "linux")]
     /// `None` to get the colors and alpha of the frame as they are.
     pub background: Option<crate::VideoBackground<ScaledPixels>>,
 }

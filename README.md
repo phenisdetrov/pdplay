@@ -42,7 +42,7 @@ The `pdplay` binary is available in the [latest release](../../releases/latest).
 
 Requirements:
 
-* x86-64 Linux with glibc 2.44 or newer
+* x86-64 Linux with glibc 2.28 or newer, e.g. Debian 10, Ubuntu 20.04, RHEL 8 or later
 * a GPU with a Vulkan driver; only NVIDIA has been tested
 * ALSA, xcb, xkbcommon, fontconfig
 
@@ -110,6 +110,7 @@ While a file is open:
 | `i` | toggle the inspector |
 | `g` | toggle the bitrate graph |
 | `b` | cycle the background of transparent images and video |
+| `x` | toggle pixelation: show the pixels of enlarged images and video as sharp squares |
 | `p` | toggle the panel, in its `toggle` mode |
 | `shift+p` | cycle panel modes |
 | `t` | cycle themes |
@@ -224,6 +225,14 @@ Rust, gcc, make, curl, python3 and ninja are required, in addition to the librar
     ```
 
 The resulting binary is `target/release/pdplay`. It requires the glibc version of the build system or newer.
+
+The released binary is built in a container with glibc 2.28, so that it also runs on older distributions. Only Docker is required:
+
+```bash
+./release.sh
+```
+
+The resulting binary is `target/pdplay`.
 
 ## License
 

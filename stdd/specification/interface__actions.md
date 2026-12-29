@@ -37,6 +37,7 @@ The place that has the keyboard has all of it, the actions of the others do not 
 | `player.volumeDecrease` | lowers the volume by `volumeStep` | `j` `down` |
 | `player.volumeReset` | sets the volume to `defaultVolume` | `ctrl+m` |
 | `player.backgroundCycle` | switches to the next background, after the last one to the first | `b` |
+| `player.pixelateToggle` | shows the pixels of a picture that is made larger as squares, or smooths them again | `x` |
 | `player.pipetteShow` | shows the pipette | `c` |
 | `player.inspectorShow` | shows the inspector | `i` |
 | `player.bitrateGraphToggle` | shows or hides the bitrate | `g` |

@@ -6,7 +6,7 @@ resolver = "3"
 
 [package]
 name = "pdplay"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A viewer for video, audio and images"
 license = "GPL-3.0-only"

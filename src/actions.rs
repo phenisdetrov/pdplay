@@ -48,6 +48,7 @@ pub enum Action {
     VolumeDecrease,
     VolumeReset,
     BackgroundCycle,
+    PixelateToggle,
     PipetteShow,
     InspectorShow,
     BitrateGraphToggle,
@@ -97,7 +98,7 @@ impl Action {
     }
 }
 
-const ACTIONS: [(&str, Place, Action); 83] = {
+const ACTIONS: [(&str, Place, Action); 84] = {
     use crate::line::{Direction::*, Step::*};
     use {Action::*, Edit::*};
     [
@@ -118,6 +119,7 @@ const ACTIONS: [(&str, Place, Action); 83] = {
         ("player.volumeDecrease", Place::Player, VolumeDecrease),
         ("player.volumeReset", Place::Player, VolumeReset),
         ("player.backgroundCycle", Place::Player, BackgroundCycle),
+        ("player.pixelateToggle", Place::Player, PixelateToggle),
         ("player.pipetteShow", Place::Player, PipetteShow),
         ("player.inspectorShow", Place::Player, InspectorShow),
         ("player.bitrateGraphToggle", Place::Player, BitrateGraphToggle),

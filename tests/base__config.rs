@@ -582,7 +582,7 @@ fn i__default_config_describes_every_setting() {
         player.seekBackward h left, player.seekForwardSecond shift+l shift+right, \
         player.seekBackwardSecond shift+h shift+left, player.speedIncrease shift+k shift+up, \
         player.speedDecrease shift+j shift+down, player.volumeIncrease k up, player.volumeDecrease j down, \
-        player.volumeReset ctrl+m, player.backgroundCycle b, player.pipetteShow c, player.inspectorShow i, \
+        player.volumeReset ctrl+m, player.backgroundCycle b, player.pixelateToggle x, player.pipetteShow c, player.inspectorShow i, \
         player.bitrateGraphToggle g, player.panelToggle p, player.subtitleToggle s, player.subtitleScaleCycle shift+s, \
         player.subtitleBackgroundColorCycle ctrl+s, player.subtitlePlaceReset alt+s, player.quit q, \
         pipette.left h left, pipette.down j down, pipette.up k up, pipette.right l right, pipette.copy enter, pipette.playToggle space, \

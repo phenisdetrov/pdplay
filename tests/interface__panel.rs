@@ -1063,6 +1063,7 @@ fn has_color(app: &mut App, color: [u8; 3]) -> bool {
 fn i__pressed_key_is_shown_in_place_of_time() {
     for (name, before, keys, expected) in [
         (VIDEO, "", "b", "b: player.backgroundCycle"),
+        (VIDEO, "", "x", "x: player.pixelateToggle"),
         (VIDEO, "", "lshift+k", "shift+k: player.speedIncrease"),
         (VIDEO, "", "rshift+up", "shift+up: player.speedIncrease"),
         (VIDEO, "", ".", ".: player.frameForward"),

@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "pdplay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-io",
  "futures",
@@ -4284,7 +4284,7 @@ dependencies = [
 
 [[package]]
 name = "pdplay-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
  "cpal",

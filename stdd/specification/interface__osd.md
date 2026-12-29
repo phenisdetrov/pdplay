@@ -14,6 +14,7 @@ What isn't it: which key was pressed, that is on the panel (interface__panel.md)
 | `player.repeatToggle` | `Repeat is ON`, `Repeat is OFF` |
 | `player.previous`, `player.next` | the name of the file that opens: `File: film.mkv` |
 | `player.backgroundCycle` | the background as the config names it: `Background: chessDark`, `Background: FF8000` |
+| `player.pixelateToggle` | `Pixelate is ON`, `Pixelate is OFF` |
 | `player.subtitleToggle` | `Subtitles are ON`, `Subtitles are OFF` |
 | `player.subtitleScaleCycle` | the scale: `Subtitle scale: 150` |
 | `player.subtitleBackgroundColorCycle` | the color as the config names it: `Subtitle background: 080808BF` |

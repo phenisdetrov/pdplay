@@ -107,6 +107,8 @@ struct Drawn {
 
 pub struct PictureView {
     pub background: Background,
+    /// Whether the pixels of what is made larger are seen as squares.
+    pub is_pixelated: bool,
     /// The size of the picture in its own pixels, and the place that it fills until it is zoomed or moved.
     given: Option<(Size<f64>, Bounds<f64>)>,
     zoom: Option<Zoom>,
@@ -124,6 +126,7 @@ impl PictureView {
     pub fn new(background: Background) -> Self {
         Self {
             background,
+            is_pixelated: false,
             given: None,
             zoom: None,
             drag: None,
@@ -136,7 +139,12 @@ impl PictureView {
 
     /// Another file is shown from now on.
     pub fn start_anew(&mut self) {
-        *self = Self { count: self.count, looks: self.looks.clone(), ..Self::new(self.background) };
+        *self = Self {
+            is_pixelated: self.is_pixelated,
+            count: self.count,
+            looks: self.looks.clone(),
+            ..Self::new(self.background)
+        };
     }
 
     // ---- where it is
@@ -293,11 +301,14 @@ impl PictureView {
         let background = VideoBackground { origin: area.origin.map(to_window), first, second, square: SQUARE };
         if frame.is_giant {
             for (bounds, frame, part) in self.parts(&frame.picture, area, window) {
-                window.paint_surface(bounds.map(to_window), Arc::new(frame), part.map(|at| at as f32), background);
+                let part = part.map(|at| at as f32);
+                window.paint_surface(bounds.map(to_window), Arc::new(frame), part, self.is_pixelated, background);
             }
             return;
         }
-        window.paint_surface(bounds.map(to_window), frame.frame.clone(), WHOLE_PART, background);
+        // A drawing has no pixels of its own.
+        let is_pixelated = self.is_pixelated && frame.drawn.is_none();
+        window.paint_surface(bounds.map(to_window), frame.frame.clone(), WHOLE_PART, is_pixelated, background);
     }
 
     /// The parts of a giant picture that are seen when it fills this area: where each is on the screen, a frame with it

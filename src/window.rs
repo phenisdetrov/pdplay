@@ -860,6 +860,13 @@ impl PlayerWindow {
                 self.picture.update(cx, |picture, _| picture.background = background);
                 told = Some(format!("Background: {}", background.name()));
             }
+            Action::PixelateToggle => {
+                let is_pixelated = self.picture.update(cx, |picture, _| {
+                    picture.is_pixelated = !picture.is_pixelated;
+                    picture.is_pixelated
+                });
+                told = Some(format!("Pixelate is {}", if is_pixelated { "ON" } else { "OFF" }));
+            }
             Action::ContentFilterCycle => {
                 let filter = *next(&self.config.tree_content_filter, &mut self.content_filter)?;
                 if let Some(tree) = &self.tree {

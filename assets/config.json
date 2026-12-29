@@ -73,6 +73,10 @@
         "description": "Switches to the next background, after the last one to the first."
       },
       {
+        "player.pixelateToggle": "x",
+        "description": "Shows the pixels of an enlarged video or image as sharp squares, or smooths them again."
+      },
+      {
         "player.pipetteShow": "c",
         "description": "Shows the pipette, which tells the color under the cursor. A click copies it."
       },

@@ -64,6 +64,8 @@ fn i__osd_says_what_key_has_done() {
                 ("b", "Background: 000000"),
                 ("b", "Background: FFFFFF"),
                 ("b", "Background: chessDark"),
+                ("x", "Pixelate is ON"),
+                ("x", "Pixelate is OFF"),
                 ("lshift+p", "Panel: always"),
                 ("lshift+p", "Panel: hover"),
                 ("lshift+p", "Panel: toggle"),

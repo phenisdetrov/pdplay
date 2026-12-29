@@ -2,6 +2,7 @@ use crate::{app::*, support::*};
 use gpui::MouseButton::Middle;
 use image::{Rgb, RgbImage};
 use pdplay::panel::Mode;
+use pdplay_engine::playback::Player;
 
 /// The edges of the picture above the panel: left, top, right and bottom.
 #[track_caller]
@@ -546,6 +547,18 @@ impl Lies {
         }
     }
 
+    /// Turns the wheel, over this point of the window, until a pixel of the picture takes so many of the screen.
+    fn zoom_to(&mut self, app: &mut App, at: (f32, f32), scale: f64) {
+        app.move_to(at);
+        app.turn_wheel((scale / self.scale).log(1.1) as f32);
+        let follow = |origin: f64, cursor: f32| {
+            let cursor = f64::from(cursor) * 2.0;
+            cursor - (cursor - origin) * scale / self.scale
+        };
+        self.origin = (follow(self.origin.0, at.0), follow(self.origin.1, at.1));
+        self.scale = scale;
+    }
+
     /// Where in the picture the middle of this pixel of the screen is, in its pixels.
     fn place(&self, (x, y): (u32, u32)) -> (f64, f64) {
         let place =
@@ -586,6 +599,34 @@ impl Lies {
             assert!(is_right, "{what}, scale {}: {found:?} at {x}, {y} is not {expected:?}", self.scale);
         }
         assert!(seen > 1000, "{what}: only {seen} pixels are seen");
+    }
+
+    /// Compares every seventh pixel of the screen with the one of the file that is there. `pixels` is how many of those
+    /// there are in each direction, `color` is the color of one.
+    #[track_caller]
+    fn compare_squares(&self, app: &mut App, what: &str, pixels: (u32, u32), color: impl Fn(u32, u32) -> [u8; 3]) {
+        let shot = app.shot();
+        let (wide, high) = (f64::from(pixels.0) / self.own.0, f64::from(pixels.1) / self.own.1);
+        // On the very edge between two of them it may be either.
+        let is_on_edge = |at: f64, part: f64| (at - at.round()).abs() * self.scale / part < 0.05;
+        let mut seen = 0;
+        for (x, y) in (0..1440).flat_map(|y| (y % 7..2560).step_by(7).map(move |x| (x, y))) {
+            let (at_x, at_y) = self.place((x, y));
+            let is_there = (0.0..self.own.0).contains(&at_x) && (0.0..self.own.1).contains(&at_y);
+            let (at_x, at_y) = (at_x * wide, at_y * high);
+            if is_on_edge(at_x, wide) || is_on_edge(at_y, high) {
+                continue;
+            }
+            seen += usize::from(is_there);
+            let expected = if is_there { color(at_x as u32, at_y as u32) } else { BACKGROUND };
+            let found = shot.pixel(x, y);
+            assert!(
+                is_near(found, expected, 1),
+                "{what}, scale {}: {found:?} at {x}, {y} is not {expected:?}",
+                self.scale
+            );
+        }
+        assert!(seen > 500, "{what}: only {seen} pixels are seen");
     }
 }
 
@@ -683,5 +724,155 @@ fn i__giant_picture_made_smaller_is_smooth() {
         let shot = line.shot();
         let light: f64 = (1280 - half..1280 + half).map(|x| f64::from(shot.pixel(x, 720)[1])).sum::<f64>() / 255.0;
         assert!((light / scale - 1.0).abs() < 0.2, "scale {scale}: {light}");
+    }
+}
+
+// ---- pixels as squares
+
+const MIDDLE: (f32, f32) = (640.0, 360.0);
+
+/// An image in which no two pixels near each other are alike.
+fn speckled(width: u32, height: u32) -> RgbImage {
+    RgbImage::from_fn(width, height, |x, y| Rgb(speckle(x, y)))
+}
+
+// Given: images, also turned and with transparent parts, videos, also with colors for four pixels at once, with 10 bits,
+// cut at the edges and with wide pixels, and an image of 17000x1500 in which no two pixels near each other are alike;
+// `x` pressed, zooms from 130% to 10000%.
+// Expected: each pixel of the screen has the color of the pixel of the file that is there, and nothing of its
+// neighbours.
+#[test]
+fn i__pixelated_picture_shows_its_pixels_as_squares() {
+    let folder = Folder::new();
+    speckled(90, 60).save(folder.path("image.png")).unwrap();
+    let image = folder.path("image.png");
+    for name in [
+        image.to_str().unwrap(),
+        "turned/6.jpg",
+        "formats/png.png",
+        "turned/6.mp4",
+        "card/h264.mp4",
+        "card/h264_cropped.mp4",
+        "card/hevc_10_bit.mkv",
+    ] {
+        for on in [On::Card, On::Processor] {
+            let mut app = Setup::of(name).config(bare(behaviour(r#"{ "background": ["000000"] }"#))).on(on).start();
+            app.keys("space x");
+            app.wait(0.05);
+            let (own, pixels) = app.player(|player| {
+                let picture = player.picture().unwrap();
+                (picture.own_size(), picture.turn.size((picture.width, picture.height)))
+            });
+            let mut lies = Lies::new(own);
+            // At 100% each has at least one pixel of the screen for itself.
+            lies.zoom_to(&mut app, MIDDLE, 1.0);
+            let shot = app.shot();
+            let on_screen = |number: u32, origin: f64, own: f64, pixels: u32| {
+                (origin.round() + (f64::from(number) + 0.5) * own / f64::from(pixels)) as u32
+            };
+            let color = |x: u32, y: u32| {
+                shot.pixel(on_screen(x, lies_at(own).0, own.0, pixels.0), on_screen(y, lies_at(own).1, own.1, pixels.1))
+            };
+            for (at, scale) in [(MIDDLE, 1.31), (MIDDLE, 2.0), ((600.0, 340.0), 7.4), (MIDDLE, 41.0), (MIDDLE, 100.0)] {
+                lies.zoom_to(&mut app, at, scale);
+                lies.compare_squares(&mut app, &format!("{name} on {on:?}"), pixels, color);
+            }
+        }
+    }
+
+    for turn in [1, 6] {
+        let folder = Folder::new();
+        folder.write("image.tiff", tiff(GIANT, turn, speckle));
+        let mut app = alone(launch_in(&folder.path(""), "image.tiff"));
+        app.key("x");
+        let mut lies = Lies::new(size_of(turn));
+        let pixels = (lies.own.0 as u32, lies.own.1 as u32);
+        let color = |x: u32, y: u32| {
+            let (x, y) = stored_at(turn, (x, y));
+            speckle(x, y)
+        };
+        for (at, scale) in [(MIDDLE, 1.3), ((500.0, 350.0), 3.0), (MIDDLE, 20.0), ((700.0, 380.0), 100.0)] {
+            lies.zoom_to(&mut app, at, scale);
+            lies.compare_squares(&mut app, &format!("turn {turn}"), pixels, color);
+        }
+    }
+}
+
+/// Where a picture of this size begins at 100% in the middle of the window.
+fn lies_at(own: (f64, f64)) -> (f64, f64) {
+    (1280.0 - own.0 / 2.0, 720.0 - own.1 / 2.0)
+}
+
+// Given: an image and a video that fill the window; `x` pressed over the image, then the video opened as the next file
+// and the image dropped; `x` pressed again.
+// Expected: at the start the image is smooth. After `x` it and what is opened later look as when `x` was pressed over
+// them, after the second one as when it was not.
+#[test]
+fn i__pixelation_stays_for_next_file() {
+    let folder = Folder::new();
+    speckled(90, 60).save(folder.path("1.png")).unwrap();
+    folder.copy("card/h264.mp4", "2.mp4");
+    let shot = |name: &str, keys: &str| {
+        let mut app = alone(launch_in(&folder.path(""), name));
+        app.keys(keys);
+        // The video is compared at its first picture.
+        app.seek(0.0);
+        app.wait(0.05);
+        app.shot()
+    };
+    let [smooth, squares] = ["space", "space x"].map(|keys| ["1.png", "2.mp4"].map(|name| shot(name, keys)));
+    let is_same = |app: &mut App, expected: &Shot| {
+        if app.player(Player::is_playing) {
+            app.key("space");
+        }
+        app.seek(0.0);
+        app.wait(0.05);
+        app.shot().is_same(expected, expected.whole())
+    };
+    (0..2).for_each(|file| assert!(!smooth[file].is_same(&squares[file], smooth[file].whole())));
+
+    let mut app = alone(launch_in(&folder.path(""), "1.png"));
+    assert!(is_same(&mut app, &smooth[0]));
+    app.key("x");
+    assert!(is_same(&mut app, &squares[0]));
+    app.key("lshift+.");
+    app.wait_until(|app| app.file() == "2.mp4" && app.has_file());
+    assert!(is_same(&mut app, &squares[1]));
+    app.drop_files(MIDDLE, &[folder.path("1.png")]);
+    app.wait_until(|app| app.file() == "1.png" && app.has_file());
+    assert!(is_same(&mut app, &squares[0]));
+    app.key("x");
+    assert!(is_same(&mut app, &smooth[0]));
+}
+
+// Given: images and a video at 100% and smaller, one of them a giant one; a drawing at several sizes, also larger than
+// its own.
+// Expected: with and without `x` they look the same.
+#[test]
+fn i__pixelation_changes_only_what_is_made_larger() {
+    let folder = Folder::new();
+    folder.write("giant.tiff", tiff(GIANT, 1, speckle));
+    speckled(90, 60).save(folder.path("small.png")).unwrap();
+    speckled(2560, 1440).save(folder.path("large.png")).unwrap();
+    folder.copy("card/h264.mp4", "video.mp4");
+    folder.copy("formats/svg.svg", "drawing.svg");
+    for (name, scales) in [
+        ("small.png", &[1.0, 0.6][..]),
+        ("large.png", &[1.0, 0.71, 0.2]),
+        ("video.mp4", &[1.0, 0.5]),
+        ("giant.tiff", &[1.0, 0.8, 0.1, 0.05]),
+        ("drawing.svg", &[1.0, 5.3, 0.5, 30.0]),
+    ] {
+        let mut app = alone(launch_in(&folder.path(""), name));
+        app.key("space");
+        let mut lies = Lies::new(app.player(|player| player.picture().unwrap().own_size()));
+        for scale in scales {
+            lies.zoom_to(&mut app, MIDDLE, *scale);
+            app.wait(0.05);
+            let before = app.shot();
+            app.key("x");
+            assert_eq!(app.shot().furthest(&before), 0, "{name} at {scale}");
+            app.key("x");
+        }
     }
 }

@@ -16,7 +16,7 @@ FORTIFY=-D_FORTIFY_SOURCE=3
 
 fetch() { # url sha256
     local file=build/${1##*/}
-    [[ -f $file ]] || curl -fL --no-progress-meter -o "$file" "$1"
+    [[ -f $file ]] || curl -fsSL -o "$file" "$1"
     echo "$2  $file" | sha256sum -c --quiet
     tar -xf "$file" -C build
 }

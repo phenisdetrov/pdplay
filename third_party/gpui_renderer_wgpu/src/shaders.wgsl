@@ -1486,6 +1486,8 @@ struct SurfaceParams {
     part: vec4<f32>,
     // 1: the picture is drawn smaller than it is, and a pixel gets the mean of four places in it.
     is_smoothed: u32,
+    // 1: a pixel of the picture that is drawn larger than one of the screen has one color all over.
+    is_pixelated: u32,
 }
 
 @group(1) @binding(0) var<uniform> surface_locals: SurfaceParams;
@@ -1563,6 +1565,13 @@ fn surface_shown(position: vec2<f32>) -> vec4<f32> {
     return surface_multiplied(position);
 }
 
+// The middle of the pixel of the picture that is there, in the directions in which it is drawn larger than one of the
+// screen. `step` is the way to the next pixel of the screen.
+fn surface_middle(position: vec2<f32>, step: vec2<f32>) -> vec2<f32> {
+    let size = vec2<f32>(textureDimensions(t_plane_0));
+    return select(position, (floor(position * size) + 0.5) / size, step * size < vec2<f32>(1.0));
+}
+
 @fragment
 fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
     let right = dpdx(input.texture_position) * 0.25;
@@ -1578,6 +1587,8 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
             + surface_shown(input.texture_position + right - down)
             + surface_shown(input.texture_position - right + down)
             + surface_shown(input.texture_position + right + down));
+    } else if (surface_locals.is_pixelated == 1u) {
+        color = surface_shown(surface_middle(input.texture_position, 4.0 * (abs(right) + abs(down))));
     } else {
         color = surface_shown(input.texture_position);
     }
